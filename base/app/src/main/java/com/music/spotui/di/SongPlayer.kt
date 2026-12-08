@@ -3249,8 +3249,16 @@ object SongPlayer {
                 return@launch
             }
             val model = Graph.api.songOf(t)
-            playSong(buildSpotifyPlayQuery(key, t.name, t.artists.joinToString(", ") { it.name }), context,
-                songs = listOf(model), askExtensions = askExtensions, alone = true)
+            playSong(
+                buildSpotifyPlayQuery(key, t.name, t.artists.joinToString(", ") { it.name }),
+                context = context,
+                contextUri = contextUri,
+                order = order,
+                positionMs = positionMs,
+                songs = songs ?: listOf(model),
+                askExtensions = askExtensions,
+                alone = alone,
+            )
         }
     }
 
