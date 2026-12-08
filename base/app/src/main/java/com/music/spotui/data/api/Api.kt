@@ -974,7 +974,9 @@ class Api constructor(
     suspend fun getPlaylistPage(playlistId: String, force: Boolean = false): Flow<Response<ContextPageModel>> = flow {
         emit(Response.Loading())
         if (!ready()) { emit(Response.Error(notSignedIn())); return@flow }
-        val uri = "spotify:playlist:$playlistId"
+        // Catalog playlists carry their full provider URI in the route id (e.g. ytmusic:playlist:…).
+        // Ordinary account playlists still carry only their Spotify id.
+        val uri = if (playlistId.contains(":playlist:")) playlistId else "spotify:playlist:$playlistId"
         val fresh = if (force) null else PlaylistFresh.get(uri)
         // The first songs are asked for together with the playlist's details, not after them.
         val flowScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.currentCoroutineContext())
