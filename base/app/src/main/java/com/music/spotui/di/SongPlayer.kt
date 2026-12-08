@@ -3261,7 +3261,7 @@ object SongPlayer {
                 positionMs = positionMs,
                 songs = songs ?: listOf(model),
                 askExtensions = askExtensions,
-                alone = alone,
+                alone = alone || contextUri.isNullOrBlank(),
             )
         }
     }
