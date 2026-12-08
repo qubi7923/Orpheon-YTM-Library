@@ -21,10 +21,14 @@ import app.myspoti.api.Uri
 import app.myspoti.api.account.AccountLibrary
 import app.myspoti.ytmusic.YtmParse.Item
 import kotlinx.serialization.json.JsonObject
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** The account's library on YouTube Music, read on the user's session ([api]): Liked music, its playlists, its history. */
 class YtmLibrary(private val api: InnerTube, private val maxPages: Int = 20) : AccountLibrary {
     override val provider: String get() = Ytm.PROVIDER
+    private val likedCacheLock = Mutex()
+    @Volatile private var likedIdsCache: Pair<Long, Set<String>>? = null
 
     /** The songs of a browse page and of its next pages, until [needed] are there (or the list ends). */
     private suspend fun songs(browseId: String, needed: Int): Pair<List<Track>, Boolean> {
@@ -49,6 +53,32 @@ class YtmLibrary(private val api: InnerTube, private val maxPages: Int = 20) : A
 
     override suspend fun likedTracks(offset: Int, limit: Int): Page<Track> = page(LIKED_MUSIC, offset, limit)
 
+    /** Whether each track is in Liked Music; cached briefly because the UI checks rows in batches. */
+    suspend fun containsLiked(uris: List<Uri>): List<Boolean> {
+        if (uris.isEmpty()) return emptyList()
+        val ids = likedCacheLock.withLock {
+            val cached = likedIdsCache?.takeIf { System.currentTimeMillis() - it.first < LIKED_CACHE_MS }
+            if (cached != null) cached.second else {
+                val fresh = songs(LIKED_MUSIC, Int.MAX_VALUE).first.map { idOf(it.uri, "track") }.toSet()
+                likedIdsCache = System.currentTimeMillis() to fresh
+                fresh
+            }
+        }
+        return uris.map { idOf(it, "track") in ids }
+    }
+
+    /** Change the signed-in account's Liked Music state for one track. */
+    suspend fun setLiked(uri: Uri, liked: Boolean) {
+        val id = idOf(uri, "track")
+        api.setLiked(id, liked)
+        likedCacheLock.withLock {
+            likedIdsCache?.let { cached ->
+                val updated = if (liked) cached.second + id else cached.second - id
+                likedIdsCache = cached.first to updated
+            }
+        }
+    }
+
     override suspend fun playlists(): List<Playlist> =
         YtmParse.cards(api.browse(LIKED_PLAYLISTS)).filterIsInstance<Item.PlaylistItem>().map { it.playlist }
 
@@ -61,6 +91,7 @@ class YtmLibrary(private val api: InnerTube, private val maxPages: Int = 20) : A
         const val LIKED_MUSIC = "VLLM"
         const val LIKED_PLAYLISTS = "FEmusic_liked_playlists"
         const val HISTORY = "FEmusic_history"
+        private const val LIKED_CACHE_MS = 30_000L
 
         /** The id of a `ytmusic:{kind}:{id}` uri (or the bare id). */
         fun idOf(uri: Uri, kind: String): String {
