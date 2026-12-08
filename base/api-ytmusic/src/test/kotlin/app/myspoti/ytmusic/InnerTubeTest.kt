@@ -67,6 +67,17 @@ class InnerTubeTest {
         assertEquals("1.2.3", client["clientVersion"]!!.jsonPrimitive.content)
     }
 
+    @Test fun `liked state writes use the matching like endpoints`() = runTest {
+        val rec = Recorded { _, _ -> "{}" }
+        val api = api(rec)
+        api.setLiked("vidAAAAAAA1", true)
+        api.setLiked("vidAAAAAAA1", false)
+        assertEquals("/youtubei/v1/like/like", rec.requests[0].first.url.encodedPath)
+        assertEquals("/youtubei/v1/like/removelike", rec.requests[1].first.url.encodedPath)
+        val target = Json.parseToJsonElement(rec.requests[0].second).jsonObject["target"]!!.jsonObject
+        assertEquals("vidAAAAAAA1", target["videoId"]!!.jsonPrimitive.content)
+    }
+
     @Test fun `signed out, nothing is asked`() = runTest {
         val rec = Recorded { _, _ -> "{}" }
         assertTrue(runCatching { api(rec, cookies = "PREF=x").browse("VLLM") }.exceptionOrNull() is SignedOut)
