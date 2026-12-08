@@ -3243,7 +3243,11 @@ object SongPlayer {
         val uri = song.removePrefix(com.music.spotui.data.catalog.CatalogRuntime.PLAY_PREFIX)
         val key = com.music.spotui.data.catalog.CatalogRuntime.keyOf(uri) ?: return
         app.myspoti.host.android.MyspotiRuntime.scope.launch {
-            val t = try { api.catalog.track(uri) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+            val t = try {
+                if (uri.startsWith("ytmusic:") && com.music.spotui.di.YtmRuntime.chosen && com.music.spotui.di.YtmRuntime.signedIn)
+                    com.music.spotui.di.YtmRuntime.account.metadata.track(uri)
+                else api.catalog.track(uri)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 app.myspoti.host.android.Logbook.log("catalog: $uri not read: ${e.message ?: e.javaClass.simpleName}")
                 android.widget.Toast.makeText(Graph.app, app.myspoti.engine.R.string.metadata_spotify_no_answer, android.widget.Toast.LENGTH_SHORT).show()
                 return@launch
