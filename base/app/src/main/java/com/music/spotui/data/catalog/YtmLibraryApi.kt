@@ -63,6 +63,7 @@ class YtmLibraryApi(
             val ytm = uris.mapNotNull(::ytmTrack)
             val other = uris.filter { ytmTrack(it) == null }
             ytm.forEach { active.library.setLiked(it, true) }
+            if (ytm.isNotEmpty()) changes.tryEmit(Unit)
             if (other.isNotEmpty()) base.library.add(other)
         }
 
