@@ -3236,7 +3236,10 @@ object SongPlayer {
      * extensions under its catalog key ([com.music.spotui.data.catalog.CatalogRuntime.keyOf]); a
      * short message when the catalog does not answer, so the tap is never lost.
      */
-    private fun playCatalogSong(song: String, context: Context?, askExtensions: Boolean) {
+    private fun playCatalogSong(
+        song: String, context: Context?, contextUri: String?, order: List<String>?, positionMs: Long?,
+        songs: List<SongsModel>?, askExtensions: Boolean, alone: Boolean,
+    ) {
         val uri = song.removePrefix(com.music.spotui.data.catalog.CatalogRuntime.PLAY_PREFIX)
         val key = com.music.spotui.data.catalog.CatalogRuntime.keyOf(uri) ?: return
         app.myspoti.host.android.MyspotiRuntime.scope.launch {
