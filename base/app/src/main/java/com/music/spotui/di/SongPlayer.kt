@@ -3232,7 +3232,7 @@ object SongPlayer {
     private val featSearchPattern = Regex("""\s*[\(\[]\s*(feat|ft)\..*?[\)\]]""", RegexOption.IGNORE_CASE)
 
     /**
-     * [song] ("catalog:<uri>", a song of a catalog provider), played alone from the audio-source
+     * [song] ("catalog:<uri>", a song of a catalog provider), played from the audio-source
      * extensions under its catalog key ([com.music.spotui.data.catalog.CatalogRuntime.keyOf]); a
      * short message when the catalog does not answer, so the tap is never lost.
      */
