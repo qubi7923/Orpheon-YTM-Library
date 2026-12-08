@@ -59,8 +59,7 @@ class InnerTube(
 
     /** Add or remove a song from the signed-in account's Liked Music. */
     suspend fun setLiked(videoId: String, liked: Boolean) {
-        val target = buildJsonObject { put("videoId", videoId) }
-        val payload = buildJsonObject { put("target", target) }
+        val payload = body { putJsonObject("target") { put("videoId", videoId) } }
         post(if (liked) "like/like" else "like/removelike", payload)
     }
 
