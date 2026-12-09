@@ -21,6 +21,8 @@ import app.myspoti.api.Uri
 import app.myspoti.api.account.AccountLibrary
 import app.myspoti.ytmusic.YtmParse.Item
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -83,6 +85,39 @@ class YtmLibrary(private val api: InnerTube, private val maxPages: Int = 20) : A
         YtmParse.cards(api.browse(LIKED_PLAYLISTS)).filterIsInstance<Item.PlaylistItem>().map { it.playlist }
 
     override suspend fun playlistTracks(uri: Uri, offset: Int, limit: Int): Page<Track> = page("VL" + idOf(uri, "playlist"), offset, limit)
+
+    /** Add tracks to a playlist owned by the signed-in YouTube Music account. */
+    suspend fun addTracks(playlistUri: Uri, trackUris: List<Uri>) {
+        val playlistId = idOf(playlistUri, "playlist")
+        val actions = trackUris.map { trackUri ->
+            buildJsonObject { put("addedVideoId", idOf(trackUri, "track")) }
+        }
+        if (actions.isNotEmpty()) api.editPlaylist(playlistId, actions)
+    }
+
+    /**
+     * Remove the exact playlist rows identified by their setVideoId (Track.uid), not every
+     * occurrence of a video. YouTube Music requires both the video id and the row's set id.
+     */
+    suspend fun removeTracks(playlistUri: Uri, uids: List<String>) {
+        if (uids.isEmpty()) return
+        val playlistId = idOf(playlistUri, "playlist")
+        val wanted = uids.toSet()
+        val rows = songs("VL$playlistId", Int.MAX_VALUE).first.filter { it.uid in wanted }
+        require(rows.mapNotNull { it.uid }.toSet().containsAll(wanted)) {
+            "one or more YouTube Music playlist rows could not be found"
+        }
+        val actions = rows.mapNotNull { track ->
+            val setVideoId = track.uid ?: return@mapNotNull null
+            if (setVideoId !in wanted) return@mapNotNull null
+            buildJsonObject {
+                put("removedVideoId", idOf(track.uri, "track"))
+                put("setVideoId", setVideoId)
+            }
+        }
+        require(actions.size == wanted.size) { "YouTube Music did not return every requested playlist row" }
+        api.editPlaylist(playlistId, actions)
+    }
 
     override suspend fun history(limit: Int): List<Track> =
         YtmParse.rows(api.browse(HISTORY)).filterIsInstance<Item.Song>().map { it.track }.distinctBy { it.uri }.take(limit)
