@@ -76,7 +76,7 @@ fun AddCollectionToPlaylistSheet(sourceUri: String, title: String, onDismiss: ()
     var asking by remember { mutableStateOf<Pair<EditablePlaylist, MergePlan>?>(null) }
     LaunchedEffect(Unit) { playlists = EditablePlaylists.loadWithCovers() }
     val shown = remember(playlists, query) {
-        playlists.orEmpty().filter { "spotify:playlist:${it.id}" != sourceUri && matchesFind(query, it.name) }
+        playlists.orEmpty().filter { com.music.spotui.data.api.playlistUriOf(it.id) != sourceUri && matchesFind(query, it.name) }
     }
 
     fun say(text: String) = Handler(Looper.getMainLooper()).post { Toast.makeText(context, text, Toast.LENGTH_SHORT).show() }
@@ -113,7 +113,7 @@ fun AddCollectionToPlaylistSheet(sourceUri: String, title: String, onDismiss: ()
         if (reading) return
         reading = true
         scope.launch {
-            val plan = runCatching { PlaylistMerge.plan(MyspotiRuntime.api, "spotify:playlist:${target.id}", sourceUri) }.getOrNull()
+            val plan = runCatching { PlaylistMerge.plan(MyspotiRuntime.api, com.music.spotui.data.api.playlistUriOf(target.id), sourceUri) }.getOrNull()
             reading = false
             when {
                 plan == null -> { say(context.getString(R.string.playlist_change_refused)); onDismiss() }
