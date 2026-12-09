@@ -63,6 +63,16 @@ class InnerTube(
         post(if (liked) "like/like" else "like/removelike", payload)
     }
 
+    /** Apply ordered add/remove actions to one of the signed-in user's playlists. */
+    suspend fun editPlaylist(playlistId: String, actions: List<JsonObject>): JsonObject {
+        require(playlistId.isNotBlank()) { "playlist id is blank" }
+        if (actions.isEmpty()) return buildJsonObject {}
+        return post("browse/edit_playlist", body {
+            put("playlistId", playlistId)
+            put("actions", kotlinx.serialization.json.JsonArray(actions))
+        })
+    }
+
     private inline fun body(fill: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit): JsonObject {
         val base = context()
         return buildJsonObject { base.forEach { (k, v) -> put(k, v) }; fill() }
