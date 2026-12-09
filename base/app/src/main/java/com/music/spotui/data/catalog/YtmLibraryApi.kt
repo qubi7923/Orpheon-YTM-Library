@@ -145,7 +145,7 @@ class YtmLibraryApi(
         }
 
         override suspend fun mine(): List<Playlist> = account()?.library?.playlists() ?: base.playlists.mine()
-        override suspend fun editable(): List<Playlist> = if (account() != null) emptyList() else base.playlists.editable()
+        override suspend fun editable(): List<Playlist> = account()?.library?.playlists() ?: base.playlists.editable()
 
         override suspend fun create(name: String, folderUri: Uri?) = unsupported<Uri>("create playlist")
         override suspend fun rename(uri: Uri, name: String) = unsupported<Unit>("rename playlist")
@@ -160,8 +160,16 @@ class YtmLibraryApi(
         override suspend fun unfollow(uri: Uri) = unsupported<Unit>("remove playlist")
         override suspend fun join(uri: Uri, invitationToken: String) = unsupported<app.myspoti.api.PlaylistAccess>("join playlist")
         override suspend fun collaboratorInvite(uri: Uri) = unsupported<String>("playlist collaboration")
-        override suspend fun addTracks(uri: Uri, trackUris: List<Uri>) = unsupported<Unit>("edit playlist")
-        override suspend fun removeTracks(uri: Uri, uids: List<String>) = unsupported<Unit>("edit playlist")
+        override suspend fun addTracks(uri: Uri, trackUris: List<Uri>) {
+            val active = account()
+            if (active != null && ytmPlaylist(uri)) active.library.addTracks(uri, trackUris)
+            else base.playlists.addTracks(uri, trackUris)
+        }
+        override suspend fun removeTracks(uri: Uri, uids: List<String>) {
+            val active = account()
+            if (active != null && ytmPlaylist(uri)) active.library.removeTracks(uri, uids)
+            else base.playlists.removeTracks(uri, uids)
+        }
         override suspend fun moveTracks(uri: Uri, uids: List<String>, beforeUid: String?) = unsupported<Unit>("edit playlist")
     }
 
