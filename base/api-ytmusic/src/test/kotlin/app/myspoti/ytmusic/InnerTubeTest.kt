@@ -5,6 +5,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -76,6 +77,25 @@ class InnerTubeTest {
         assertEquals("/youtubei/v1/like/removelike", rec.requests[1].first.url.encodedPath)
         val target = Json.parseToJsonElement(rec.requests[0].second).jsonObject["target"]!!.jsonObject
         assertEquals("vidAAAAAAA1", target["videoId"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun `playlist edits use browse edit playlist and preserve action ids`() = runTest {
+        val rec = Recorded { _, _ -> "{}" }
+        val api = api(rec)
+        val add = kotlinx.serialization.json.buildJsonObject { put("addedVideoId", "vidAAAAAAA1") }
+        val remove = kotlinx.serialization.json.buildJsonObject {
+            put("removedVideoId", "vidAAAAAAA1")
+            put("setVideoId", "set-video-row-1")
+        }
+        api.editPlaylist("PLroadmix0001", listOf(add, remove))
+        val (request, body) = rec.requests.single()
+        assertEquals("/youtubei/v1/browse/edit_playlist", request.url.encodedPath)
+        val json = Json.parseToJsonElement(body).jsonObject
+        assertEquals("PLroadmix0001", json["playlistId"]!!.jsonPrimitive.content)
+        val actions = json["actions"]!!.let { it as kotlinx.serialization.json.JsonArray }
+        assertEquals("vidAAAAAAA1", actions[0].jsonObject["addedVideoId"]!!.jsonPrimitive.content)
+        assertEquals("vidAAAAAAA1", actions[1].jsonObject["removedVideoId"]!!.jsonPrimitive.content)
+        assertEquals("set-video-row-1", actions[1].jsonObject["setVideoId"]!!.jsonPrimitive.content)
     }
 
     @Test fun `signed out, nothing is asked`() = runTest {
