@@ -23,8 +23,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
  * Exposes the signed-in YouTube Music account through the app's existing library and playlist
  * contracts. The base API remains in use whenever YTM is not selected or signed in.
  *
- * YTM playlists and liked tracks are read from the user's own session. Track likes are writable;
- * playlist editing and library folders remain unsupported.
+ * YTM playlists and liked tracks are read from the user's own session. Track likes and playlist
+ * track edits are writable; library folders and playlist metadata editing remain unsupported.
  */
 class YtmLibraryApi(
     private val base: MyspotiApi,
