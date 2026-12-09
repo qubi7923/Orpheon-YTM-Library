@@ -92,7 +92,10 @@ class Api constructor(
         val folders = java.util.concurrent.ConcurrentHashMap<String, List<LibraryEntry>>()
 
         /** A playlist's songs were changed from the app: the next page of it reads them again. */
-        fun invalidatePlaylist(playlistId: String) = PlaylistFresh.drop("spotify:playlist:$playlistId")
+        fun invalidatePlaylist(playlistId: String) = PlaylistFresh.drop(
+            if (playlistId.startsWith("spotify:playlist:") || playlistId.startsWith("ytmusic:playlist:")) playlistId
+            else "spotify:playlist:$playlistId"
+        )
 
         /** Drop all cached feeds (e.g. on logout / account switch). */
         fun clear() {
