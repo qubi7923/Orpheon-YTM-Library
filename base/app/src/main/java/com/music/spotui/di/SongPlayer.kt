@@ -1085,7 +1085,10 @@ object SongPlayer {
             return
         }
         // A song of a catalog provider: played alone, from the extensions.
-        if (song.startsWith(com.music.spotui.data.catalog.CatalogRuntime.PLAY_PREFIX)) { playCatalogSong(song, context, askExtensions); return }
+        if (song.startsWith(com.music.spotui.data.catalog.CatalogRuntime.PLAY_PREFIX)) {
+            playCatalogSong(song, context, contextUri, order, positionMs, songs, askExtensions, alone)
+            return
+        }
         val routedId = if (song.startsWith("episode:")) null else spotifyTrackIdForPlayback(song)
         if (askExtensions && com.music.spotui.extensions.AudioRoute.asks(routedId, com.music.spotui.extensions.Extensions.hasAudioSource())) {
             val ctx = if (alone) "" else (contextUri ?: contextRegistry[song]).orEmpty()
@@ -3229,22 +3232,37 @@ object SongPlayer {
     private val featSearchPattern = Regex("""\s*[\(\[]\s*(feat|ft)\..*?[\)\]]""", RegexOption.IGNORE_CASE)
 
     /**
-     * [song] ("catalog:<uri>", a song of a catalog provider), played alone from the audio-source
+     * [song] ("catalog:<uri>", a song of a catalog provider), played from the audio-source
      * extensions under its catalog key ([com.music.spotui.data.catalog.CatalogRuntime.keyOf]); a
      * short message when the catalog does not answer, so the tap is never lost.
      */
-    private fun playCatalogSong(song: String, context: Context?, askExtensions: Boolean) {
+    private fun playCatalogSong(
+        song: String, context: Context?, contextUri: String?, order: List<String>?, positionMs: Long?,
+        songs: List<SongsModel>?, askExtensions: Boolean, alone: Boolean,
+    ) {
         val uri = song.removePrefix(com.music.spotui.data.catalog.CatalogRuntime.PLAY_PREFIX)
         val key = com.music.spotui.data.catalog.CatalogRuntime.keyOf(uri) ?: return
         app.myspoti.host.android.MyspotiRuntime.scope.launch {
-            val t = try { api.catalog.track(uri) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+            val t = try {
+                if (uri.startsWith("ytmusic:") && com.music.spotui.di.YtmRuntime.chosen && com.music.spotui.di.YtmRuntime.signedIn)
+                    com.music.spotui.di.YtmRuntime.account.metadata.track(uri)
+                else api.catalog.track(uri)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 app.myspoti.host.android.Logbook.log("catalog: $uri not read: ${e.message ?: e.javaClass.simpleName}")
                 android.widget.Toast.makeText(Graph.app, app.myspoti.engine.R.string.metadata_spotify_no_answer, android.widget.Toast.LENGTH_SHORT).show()
                 return@launch
             }
             val model = Graph.api.songOf(t)
-            playSong(buildSpotifyPlayQuery(key, t.name, t.artists.joinToString(", ") { it.name }), context,
-                songs = listOf(model), askExtensions = askExtensions, alone = true)
+            playSong(
+                buildSpotifyPlayQuery(key, t.name, t.artists.joinToString(", ") { it.name }),
+                context = context,
+                contextUri = contextUri,
+                order = order,
+                positionMs = positionMs,
+                songs = songs ?: listOf(model),
+                askExtensions = askExtensions,
+                alone = alone || contextUri.isNullOrBlank(),
+            )
         }
     }
 

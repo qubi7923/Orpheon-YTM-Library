@@ -11,6 +11,18 @@ import org.json.JSONObject
  * A playlist the user can add tracks to, for the "Add to playlist" pickers. With a
  * [folderUri] the row is a library folder instead, opened in place.
  */
+/** Keep provider identity when a picker hands a playlist to the edit API. */
+internal fun playlistUriOf(id: String): String =
+    if (id.startsWith("spotify:playlist:") || id.startsWith("ytmusic:playlist:")) id
+    else "spotify:playlist:" + id
+
+/** Track ids in SongsModel are Spotify ids or catalog keys such as ytmusic.videoId. */
+internal fun trackUriOf(id: String): String = when {
+    id.startsWith("spotify:track:") || id.startsWith("ytmusic:track:") -> id
+    id.startsWith("ytmusic.") -> "ytmusic:track:" + id.removePrefix("ytmusic.")
+    else -> "spotify:track:" + id
+}
+
 data class EditablePlaylist(
     val id: String,
     val name: String,
@@ -85,13 +97,13 @@ object EditablePlaylists {
     suspend fun ids(): Set<String> {
         val now = System.currentTimeMillis()
         ids?.takeIf { now - idsAt < IDS_TTL_MS }?.let { return it }
-        return runCatching { load().mapTo(HashSet()) { it.id } }.getOrNull()?.also { ids = it; idsAt = now } ?: ids.orEmpty()
+        return runCatching { load().mapTo(HashSet()) { it.id.substringAfterLast(':') } }.getOrNull()?.also { ids = it; idsAt = now } ?: ids.orEmpty()
     }
 
     /** The user's own and collaborative playlists, in library order, folders flattened. */
     suspend fun load(): List<EditablePlaylist> =
         runCatching { MyspotiRuntime.api.playlists.editable() }.getOrDefault(emptyList()).map {
-            EditablePlaylist(it.uri.substringAfterLast(':'), it.name, it.trackCount, it.images.best(160)?.url)
+            EditablePlaylist(it.uri, it.name, it.trackCount, it.images.best(160)?.url)
         }
 
     /**
@@ -102,8 +114,8 @@ object EditablePlaylists {
     suspend fun loadWithCovers(): List<EditablePlaylist> {
         // Not read (offline, the page reloading): the last list rather than none.
         val list = load().ifEmpty { return cachedWithCovers().orEmpty() }
-        if (list.any { it.imageUrl == null && !covers.containsKey("spotify:playlist:${it.id}") }) covers.putAll(libraryCovers())
-        return list.map { if (it.imageUrl != null) it else it.copy(imageUrl = covers["spotify:playlist:${it.id}"]) }
+        if (list.any { it.imageUrl == null && !covers.containsKey(playlistUriOf(it.id)) }) covers.putAll(libraryCovers())
+        return list.map { if (it.imageUrl != null) it else it.copy(imageUrl = covers[playlistUriOf(it.id)]) }
             .also { keep(ALL, it) }
     }
 
@@ -151,7 +163,7 @@ object EditablePlaylists {
             when (item.kind) {
                 MediaKind.FOLDER -> EditablePlaylist(item.uri, item.name, item.count ?: 0, null, folderUri = item.uri)
                 MediaKind.PLAYLIST -> editable[item.uri]?.let {
-                    EditablePlaylist(item.uri.substringAfterLast(':'), item.name, it.trackCount,
+                    EditablePlaylist(item.uri, item.name, it.trackCount,
                         item.images.best(160)?.url ?: it.images.best(160)?.url)
                 }
                 else -> null

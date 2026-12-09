@@ -5,6 +5,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -67,6 +68,36 @@ class InnerTubeTest {
         assertEquals("1.2.3", client["clientVersion"]!!.jsonPrimitive.content)
     }
 
+    @Test fun `liked state writes use the matching like endpoints`() = runTest {
+        val rec = Recorded { _, _ -> "{}" }
+        val api = api(rec)
+        api.setLiked("vidAAAAAAA1", true)
+        api.setLiked("vidAAAAAAA1", false)
+        assertEquals("/youtubei/v1/like/like", rec.requests[0].first.url.encodedPath)
+        assertEquals("/youtubei/v1/like/removelike", rec.requests[1].first.url.encodedPath)
+        val target = Json.parseToJsonElement(rec.requests[0].second).jsonObject["target"]!!.jsonObject
+        assertEquals("vidAAAAAAA1", target["videoId"]!!.jsonPrimitive.content)
+    }
+
+    @Test fun `playlist edits use browse edit playlist and preserve action ids`() = runTest {
+        val rec = Recorded { _, _ -> "{}" }
+        val api = api(rec)
+        val add = kotlinx.serialization.json.buildJsonObject { put("addedVideoId", "vidAAAAAAA1") }
+        val remove = kotlinx.serialization.json.buildJsonObject {
+            put("removedVideoId", "vidAAAAAAA1")
+            put("setVideoId", "set-video-row-1")
+        }
+        api.editPlaylist("PLroadmix0001", listOf(add, remove))
+        val (request, body) = rec.requests.single()
+        assertEquals("/youtubei/v1/browse/edit_playlist", request.url.encodedPath)
+        val json = Json.parseToJsonElement(body).jsonObject
+        assertEquals("PLroadmix0001", json["playlistId"]!!.jsonPrimitive.content)
+        val actions = json["actions"]!!.let { it as kotlinx.serialization.json.JsonArray }
+        assertEquals("vidAAAAAAA1", actions[0].jsonObject["addedVideoId"]!!.jsonPrimitive.content)
+        assertEquals("vidAAAAAAA1", actions[1].jsonObject["removedVideoId"]!!.jsonPrimitive.content)
+        assertEquals("set-video-row-1", actions[1].jsonObject["setVideoId"]!!.jsonPrimitive.content)
+    }
+
     @Test fun `signed out, nothing is asked`() = runTest {
         val rec = Recorded { _, _ -> "{}" }
         assertTrue(runCatching { api(rec, cookies = "PREF=x").browse("VLLM") }.exceptionOrNull() is SignedOut)
@@ -102,6 +133,30 @@ class InnerTubeTest {
         assertTrue("VLPLroadmix0001" in rec.requests.last().second)
         assertEquals(1, lib.history().size)
         assertTrue(runCatching { lib.playlistTracks("spotify:playlist:x") }.exceptionOrNull() is IllegalArgumentException)
+    }
+
+    @Test fun `playlist add and remove target the right video and exact playlist row`() = runTest {
+        val rec = Recorded { r, _ ->
+            when {
+                r.url.encodedPath.endsWith("/edit_playlist") -> "{}"
+                r.url.queryParameter("ctoken") == "TOKEN-PAGE-2" -> fixtureText("liked-more")
+                else -> fixtureText("liked")
+            }
+        }
+        val lib = YtmLibrary(api(rec))
+        val playlist = "ytmusic:playlist:PLroadmix0001"
+        lib.addTracks(playlist, listOf("ytmusic:track:vidAAAAAAA1"))
+        lib.removeTracks(playlist, listOf("set1"))
+
+        val edits = rec.requests.filter { it.first.url.encodedPath.endsWith("/edit_playlist") }
+        assertEquals(2, edits.size)
+        val add = Json.parseToJsonElement(edits[0].second).jsonObject
+        assertEquals("PLroadmix0001", add["playlistId"]!!.jsonPrimitive.content)
+        assertEquals("vidAAAAAAA1", add["actions"]!!.let { (it as kotlinx.serialization.json.JsonArray)[0].jsonObject["addedVideoId"]!!.jsonPrimitive.content })
+        val remove = Json.parseToJsonElement(edits[1].second).jsonObject
+        val action = (remove["actions"] as kotlinx.serialization.json.JsonArray)[0].jsonObject
+        assertEquals("vidAAAAAAA1", action["removedVideoId"]!!.jsonPrimitive.content)
+        assertEquals("set1", action["setVideoId"]!!.jsonPrimitive.content)
     }
 
     @Test fun `metadata on the session, search, song, album, artist`() = runTest {

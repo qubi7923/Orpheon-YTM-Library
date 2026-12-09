@@ -4,9 +4,10 @@ name: Android
 
 on:
   push:
-    branches: [master, main]
+    branches: [master, main, feature/ytmusic-library]
     tags: ["v*"]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read

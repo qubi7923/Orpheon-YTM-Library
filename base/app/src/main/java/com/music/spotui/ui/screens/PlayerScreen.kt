@@ -1608,7 +1608,7 @@ fun AddButton(song: () -> SongsModel, liked: Boolean, size: androidx.compose.ui.
     // playlists (reported: songs of one's playlists showed a bare +, as if saved nowhere).
     val contextUri = SongPlayer.nowPlaying.value.contextUri
     val inOwnList by androidx.compose.runtime.produceState(false, contextUri) {
-        value = contextUri.startsWith("spotify:playlist:") &&
+        value = (contextUri.startsWith("spotify:playlist:") || contextUri.startsWith("ytmusic:playlist:")) &&
             contextUri.substringAfterLast(':') in com.music.spotui.data.api.EditablePlaylists.ids()
     }
     // A queued song plays with the list still as its context: only the list's own rows count.

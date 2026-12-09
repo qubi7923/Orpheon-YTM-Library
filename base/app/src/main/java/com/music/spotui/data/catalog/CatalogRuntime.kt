@@ -75,7 +75,10 @@ object CatalogRuntime {
 
     /** Once, after [MyspotiRuntime.start]: the UI reads its music through the catalog from then on. */
     fun install() {
-        MyspotiRuntime.useApi(MetadataApi(MyspotiRuntime.base, ::chain))
+        val metadata = MetadataApi(MyspotiRuntime.base, ::chain)
+        MyspotiRuntime.useApi(YtmLibraryApi(metadata) {
+            com.music.spotui.di.YtmRuntime.takeIf { it.chosen && it.signedIn }?.account
+        })
         scope.launch {
             scripts = runCatching { store.load() }.getOrNull()
             delay(FIRST_CHECK_MS)

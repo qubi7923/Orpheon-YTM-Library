@@ -92,7 +92,10 @@ class Api constructor(
         val folders = java.util.concurrent.ConcurrentHashMap<String, List<LibraryEntry>>()
 
         /** A playlist's songs were changed from the app: the next page of it reads them again. */
-        fun invalidatePlaylist(playlistId: String) = PlaylistFresh.drop("spotify:playlist:$playlistId")
+        fun invalidatePlaylist(playlistId: String) = PlaylistFresh.drop(
+            if (playlistId.startsWith("spotify:playlist:") || playlistId.startsWith("ytmusic:playlist:")) playlistId
+            else "spotify:playlist:$playlistId"
+        )
 
         /** Drop all cached feeds (e.g. on logout / account switch). */
         fun clear() {
@@ -276,6 +279,7 @@ class Api constructor(
         subtitle = context.getString(R.string.lbl_playlist) + (p.owner?.let { " • $it" } ?: ""),
         coverUri = cover(p.images),
         isPlaylist = true,
+        uri = p.uri,
     )
 
     private fun homeItem(c: MediaCard): HomeItem? {
@@ -974,7 +978,9 @@ class Api constructor(
     suspend fun getPlaylistPage(playlistId: String, force: Boolean = false): Flow<Response<ContextPageModel>> = flow {
         emit(Response.Loading())
         if (!ready()) { emit(Response.Error(notSignedIn())); return@flow }
-        val uri = "spotify:playlist:$playlistId"
+        // Catalog playlists carry their full provider URI in the route id (e.g. ytmusic:playlist:…).
+        // Ordinary account playlists still carry only their Spotify id.
+        val uri = if (playlistId.contains(":playlist:")) playlistId else "spotify:playlist:$playlistId"
         val fresh = if (force) null else PlaylistFresh.get(uri)
         // The first songs are asked for together with the playlist's details, not after them.
         val flowScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.currentCoroutineContext())

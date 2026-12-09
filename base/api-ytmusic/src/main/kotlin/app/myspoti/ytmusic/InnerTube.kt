@@ -24,8 +24,8 @@ import java.io.IOException
 /**
  * The web app's own API (`music.youtube.com/youtubei/v1/…`) on the user's session: the cookies of
  * their sign-in ([cookies], read from the host's browser when asked) and the auth header made from
- * them. Only reads (browse, search, the watch-next list): nothing that gets a stream, nothing that
- * changes the account. [clientVersion] is the web app's own, read from the page when it is up.
+ * them. It reads catalog/library pages and can update the user's Liked Music state. It does not
+ * resolve or fetch audio streams. [clientVersion] is the web app's own, read from the page when it is up.
  */
 class InnerTube(
     private val http: OkHttpClient,
@@ -56,6 +56,22 @@ class InnerTube(
 
     /** The watch-next list of a song: its own row first (title, artists, album, length). */
     suspend fun next(videoId: String): JsonObject = post("next", body { put("videoId", videoId); put("isAudioOnly", true) })
+
+    /** Add or remove a song from the signed-in account's Liked Music. */
+    suspend fun setLiked(videoId: String, liked: Boolean) {
+        val payload = body { putJsonObject("target") { put("videoId", videoId) } }
+        post(if (liked) "like/like" else "like/removelike", payload)
+    }
+
+    /** Apply ordered add/remove actions to one of the signed-in user's playlists. */
+    suspend fun editPlaylist(playlistId: String, actions: List<JsonObject>): JsonObject {
+        require(playlistId.isNotBlank()) { "playlist id is blank" }
+        if (actions.isEmpty()) return buildJsonObject {}
+        return post("browse/edit_playlist", body {
+            put("playlistId", playlistId)
+            put("actions", kotlinx.serialization.json.JsonArray(actions))
+        })
+    }
 
     private inline fun body(fill: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit): JsonObject {
         val base = context()

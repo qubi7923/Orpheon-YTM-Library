@@ -471,12 +471,15 @@ internal fun Modifier.immersiveBleed(inset: Dp): Modifier = layout { measurable,
 }
 
 /** Albums, playlists and folders start loading under the finger. */
+private fun playlistPageId(entry: LibraryEntry): String =
+    entry.uri.takeIf { com.music.spotui.data.catalog.CatalogRuntime.isCatalogUri(it) } ?: entry.spotifyId
+
 private fun prefetchLibraryEntry(entry: LibraryEntry) = when {
     entry.isFolder || entry.spotifyId.startsWith(LOCAL_PLAYLIST_PREFIX) || entry.spotifyId.startsWith(Api.HomeCache.SHOW_PREFIX) -> Unit
     entry.spotifyId == Api.HomeCache.LOCAL_FILES_ID || entry.spotifyId == Api.HomeCache.DOWNLOADS_ID || entry.spotifyId == Api.HomeCache.EPISODES_ID || entry.spotifyId == Api.HomeCache.NEW_EPISODES_ID -> Unit
     entry.spotifyId == com.music.spotui.radio.RadioFeaturePref.LIBRARY_ENTRY_ID -> Unit
     entry.spotifyId == Api.HomeCache.LIKED_SONGS_ID -> ContextViewModel.prefetch("liked", "")
-    entry.isPlaylist -> ContextViewModel.prefetch("playlist", entry.spotifyId)
+    entry.isPlaylist -> ContextViewModel.prefetch("playlist", playlistPageId(entry))
     else -> ContextViewModel.prefetch("album", entry.spotifyId)
 }
 
@@ -490,7 +493,7 @@ private fun openLibraryEntry(entry: LibraryEntry, navController: NavController) 
     else if (entry.spotifyId == Api.HomeCache.LIKED_SONGS_ID) navController.navigate(Routes.Liked.route)
     else if (entry.spotifyId == Api.HomeCache.EPISODES_ID) navController.navigate(Routes.Episodes.route)
     else if (entry.spotifyId == Api.HomeCache.NEW_EPISODES_ID) navController.navigate(Routes.NewEpisodes.route)
-    else if (entry.isPlaylist) navController.navigate(playlistRoute(entry.spotifyId, entry.name))
+    else if (entry.isPlaylist) navController.navigate(playlistRoute(playlistPageId(entry), entry.name))
     else navController.navigate(albumRoute(entry.name, entry.artists, entry.spotifyId))
 }
 

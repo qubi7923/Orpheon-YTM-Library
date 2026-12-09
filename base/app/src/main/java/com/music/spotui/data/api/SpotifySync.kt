@@ -25,10 +25,10 @@ object SpotifySync {
     fun addTrackToPlaylist(context: Context, playlistId: String, trackId: String, onDone: (Boolean) -> Unit = {}) {
         if (playlistId.isBlank() || trackId.isBlank()) { onDone(false); return }
         scope.launch {
-            val ok = runCatching { api.playlists.addTracks("spotify:playlist:$playlistId", listOf("spotify:track:$trackId")) }
+            val ok = runCatching { api.playlists.addTracks(playlistUriOf(playlistId), listOf(trackUriOf(trackId))) }
                 .onFailure { Log.w(TAG, "add $trackId to $playlistId failed: ${it.message}") }.isSuccess
             if (ok) { membershipCache[playlistId]?.add(trackId); Api.invalidatePlaylist(playlistId) }
-            if (ok) com.music.spotui.data.offline.OfflineCollections.refreshOne(context.applicationContext, "spotify:playlist:$playlistId")
+            if (ok) com.music.spotui.data.offline.OfflineCollections.refreshOne(context.applicationContext, playlistUriOf(playlistId))
             onDone(ok)
         }
     }
@@ -41,11 +41,11 @@ object SpotifySync {
     fun addUrisToPlaylist(context: Context, playlistId: String, uris: List<String>, onDone: (Boolean) -> Unit = {}) {
         if (playlistId.isBlank() || uris.isEmpty()) { onDone(false); return }
         scope.launch {
-            val ok = runCatching { api.playlists.addTracks("spotify:playlist:$playlistId", uris) }
+            val ok = runCatching { api.playlists.addTracks(playlistUriOf(playlistId), uris.map(::trackUriOf)) }
                 .onFailure { Log.w(TAG, "add ${uris.size} songs to $playlistId failed: ${it.message}") }.isSuccess
             // Part of it may be in even when refused: read the playlist again when asked.
             membershipCache.remove(playlistId); Api.invalidatePlaylist(playlistId)
-            com.music.spotui.data.offline.OfflineCollections.refreshOne(context.applicationContext, "spotify:playlist:$playlistId")
+            com.music.spotui.data.offline.OfflineCollections.refreshOne(context.applicationContext, playlistUriOf(playlistId))
             onDone(ok)
         }
     }
@@ -78,8 +78,8 @@ object SpotifySync {
         if (playlistId.isBlank() || (trackId.isBlank() && rowUid.isBlank())) { onDone(false); return }
         scope.launch {
             val ok = runCatching {
-                val uri = "spotify:playlist:$playlistId"
-                val uid = rowUid.ifBlank { allTracks(uri).firstOrNull { it.uri == "spotify:track:$trackId" }?.uid }
+                val uri = playlistUriOf(playlistId)
+                val uid = rowUid.ifBlank { allTracks(uri).firstOrNull { it.uri == trackUriOf(trackId) }?.uid }
                 checkNotNull(uid) { "track not in playlist" }
                 api.playlists.removeTracks(uri, listOf(uid))
             }.onFailure { Log.w(TAG, "remove row $rowUid ($trackId) from $playlistId failed: ${it.message}") }.isSuccess
@@ -97,8 +97,8 @@ object SpotifySync {
         if (playlistId.isBlank() || trackId.isBlank()) { onDone(false); return }
         scope.launch {
             val ok = runCatching {
-                val uri = "spotify:playlist:$playlistId"
-                val uids = allTracks(uri).filter { it.uri == "spotify:track:$trackId" }.mapNotNull { it.uid }
+                val uri = playlistUriOf(playlistId)
+                val uids = allTracks(uri).filter { it.uri == trackUriOf(trackId) }.mapNotNull { it.uid }
                 check(uids.isNotEmpty()) { "track not in playlist" }
                 api.playlists.removeTracks(uri, uids)
             }.onFailure { Log.w(TAG, "remove $trackId from $playlistId failed: ${it.message}") }.isSuccess
@@ -169,9 +169,9 @@ object SpotifySync {
             folderUri?.let { Api.HomeCache.folders.remove(it) }
             if (trackId.isNotBlank()) {
                 // The playlist exists now: a refused track must not take its row away again.
-                trackAdded = runCatching { api.playlists.addTracks(uri, listOf("spotify:track:$trackId")) }
+                trackAdded = runCatching { api.playlists.addTracks(uri, listOf(trackUriOf(trackId))) }
                     .onFailure { Log.w(TAG, "add $trackId to new playlist '$title' failed: ${it.message}") }.isSuccess
-                if (trackAdded) membershipCache[uri.substringAfterLast(':')] = ConcurrentHashMap.newKeySet<String>().apply { add(trackId) }
+                if (trackAdded) membershipCache[uri] = ConcurrentHashMap.newKeySet<String>().apply { add(trackId) }
             }
         }, onDone = { ok -> onDone(ok && trackAdded) })
     }
@@ -193,7 +193,7 @@ object SpotifySync {
     /** Track ids contained in [playlistId] (first call fetches, then cached). */
     suspend fun playlistTrackIds(context: Context, playlistId: String): Set<String> {
         membershipCache[playlistId]?.let { return it }
-        val ids = runCatching { allTracks("spotify:playlist:$playlistId").map { it.uri.substringAfterLast(':') } }.getOrNull() ?: return emptySet()
+        val ids = runCatching { allTracks(playlistUriOf(playlistId)).map { track -> if (track.uri.startsWith("ytmusic:track:")) "ytmusic." + track.uri.substringAfterLast(':') else track.uri.substringAfterLast(':') } }.getOrNull() ?: return emptySet()
         val set = ConcurrentHashMap.newKeySet<String>().apply { addAll(ids) }
         membershipCache[playlistId] = set
         return set
