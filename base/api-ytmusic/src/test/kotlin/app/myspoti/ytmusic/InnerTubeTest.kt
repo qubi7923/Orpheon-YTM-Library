@@ -135,6 +135,30 @@ class InnerTubeTest {
         assertTrue(runCatching { lib.playlistTracks("spotify:playlist:x") }.exceptionOrNull() is IllegalArgumentException)
     }
 
+    @Test fun `playlist add and remove target the right video and exact playlist row`() = runTest {
+        val rec = Recorded { r, _ ->
+            when {
+                r.url.encodedPath.endsWith("/edit_playlist") -> "{}"
+                r.url.queryParameter("ctoken") == "TOKEN-PAGE-2" -> fixtureText("liked-more")
+                else -> fixtureText("liked")
+            }
+        }
+        val lib = YtmLibrary(api(rec))
+        val playlist = "ytmusic:playlist:PLroadmix0001"
+        lib.addTracks(playlist, listOf("ytmusic:track:vidAAAAAAA1"))
+        lib.removeTracks(playlist, listOf("set1"))
+
+        val edits = rec.requests.filter { it.first.url.encodedPath.endsWith("/edit_playlist") }
+        assertEquals(2, edits.size)
+        val add = Json.parseToJsonElement(edits[0].second).jsonObject
+        assertEquals("PLroadmix0001", add["playlistId"]!!.jsonPrimitive.content)
+        assertEquals("vidAAAAAAA1", add["actions"]!!.let { (it as kotlinx.serialization.json.JsonArray)[0].jsonObject["addedVideoId"]!!.jsonPrimitive.content })
+        val remove = Json.parseToJsonElement(edits[1].second).jsonObject
+        val action = (remove["actions"] as kotlinx.serialization.json.JsonArray)[0].jsonObject
+        assertEquals("vidAAAAAAA1", action["removedVideoId"]!!.jsonPrimitive.content)
+        assertEquals("set1", action["setVideoId"]!!.jsonPrimitive.content)
+    }
+
     @Test fun `metadata on the session, search, song, album, artist`() = runTest {
         val rec = Recorded { r, body ->
             when {
