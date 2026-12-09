@@ -45,7 +45,7 @@ object SpotifySync {
                 .onFailure { Log.w(TAG, "add ${uris.size} songs to $playlistId failed: ${it.message}") }.isSuccess
             // Part of it may be in even when refused: read the playlist again when asked.
             membershipCache.remove(playlistId); Api.invalidatePlaylist(playlistId)
-            com.music.spotui.data.offline.OfflineCollections.refreshOne(context.applicationContext, "spotify:playlist:$playlistId")
+            com.music.spotui.data.offline.OfflineCollections.refreshOne(context.applicationContext, playlistUriOf(playlistId))
             onDone(ok)
         }
     }
@@ -97,8 +97,8 @@ object SpotifySync {
         if (playlistId.isBlank() || trackId.isBlank()) { onDone(false); return }
         scope.launch {
             val ok = runCatching {
-                val uri = "spotify:playlist:$playlistId"
-                val uids = allTracks(uri).filter { it.uri == "spotify:track:$trackId" }.mapNotNull { it.uid }
+                val uri = playlistUriOf(playlistId)
+                val uids = allTracks(uri).filter { it.uri == trackUriOf(trackId) }.mapNotNull { it.uid }
                 check(uids.isNotEmpty()) { "track not in playlist" }
                 api.playlists.removeTracks(uri, uids)
             }.onFailure { Log.w(TAG, "remove $trackId from $playlistId failed: ${it.message}") }.isSuccess
