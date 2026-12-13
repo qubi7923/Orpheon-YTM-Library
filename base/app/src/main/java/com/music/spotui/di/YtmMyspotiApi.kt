@@ -53,8 +53,29 @@ internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by My
             return uris.map { it in liked || it in collections }
         }
 
-        override suspend fun add(uris: List<Uri>): Unit = unavailable("saving items")
-        override suspend fun remove(uris: List<Uri>): Unit = unavailable("removing saved items")
+        override suspend fun add(uris: List<Uri>) {
+            uris.forEach { uri ->
+                when {
+                    uri.startsWith("${app.myspoti.ytmusic.Ytm.PROVIDER}:track:") ->
+                        account.api.likeTrack(uri.substringAfterLast(':'))
+                    uri.startsWith("${app.myspoti.ytmusic.Ytm.PROVIDER}:playlist:") ->
+                        account.api.likePlaylist(uri.substringAfterLast(':'))
+                    else -> unavailable("saving $uri")
+                }
+            }
+        }
+
+        override suspend fun remove(uris: List<Uri>) {
+            uris.forEach { uri ->
+                when {
+                    uri.startsWith("${app.myspoti.ytmusic.Ytm.PROVIDER}:track:") ->
+                        account.api.unlikeTrack(uri.substringAfterLast(':'))
+                    uri.startsWith("${app.myspoti.ytmusic.Ytm.PROVIDER}:playlist:") ->
+                        account.api.unlikePlaylist(uri.substringAfterLast(':'))
+                    else -> unavailable("removing $uri")
+                }
+            }
+        }
 
         override suspend fun items(
             filter: LibraryFilter,
@@ -100,17 +121,31 @@ internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by My
         override suspend fun mine(): List<Playlist> = account.library.playlists()
         override suspend fun editable(): List<Playlist> = mine().filter { it.editable }
 
-        override suspend fun create(name: String, folderUri: Uri?): Uri = unavailable("creating playlists")
-        override suspend fun rename(uri: Uri, name: String): Unit = unavailable("renaming playlists")
-        override suspend fun setDescription(uri: Uri, description: String): Unit = unavailable("editing playlist descriptions")
+        override suspend fun create(name: String, folderUri: Uri?): Uri {
+            if (folderUri != null) unavailable("creating playlists inside folders")
+            val id = account.api.createPlaylist(name)
+            return "${app.myspoti.ytmusic.Ytm.PROVIDER}:playlist:$id"
+        }
+        override suspend fun rename(uri: Uri, name: String) {
+            account.api.renamePlaylist(uri.substringAfterLast(':'), name)
+        }
+        override suspend fun setDescription(uri: Uri, description: String) {
+            account.api.setPlaylistDescription(uri.substringAfterLast(':'), description)
+        }
         override suspend fun access(uri: Uri): PlaylistAccess = unavailable("reading playlist access")
         override suspend fun setAccess(uri: Uri, access: PlaylistAccess): Unit = unavailable("changing playlist access")
         override suspend fun published(uri: Uri): Boolean = false
         override suspend fun setPublished(uri: Uri, published: Boolean): Unit = unavailable("publishing playlists")
         override suspend fun setCover(uri: Uri, jpeg: ByteArray?): Unit = unavailable("changing playlist covers")
-        override suspend fun delete(uri: Uri): Unit = unavailable("deleting playlists")
-        override suspend fun follow(uri: Uri): Unit = unavailable("saving playlists")
-        override suspend fun unfollow(uri: Uri): Unit = unavailable("removing saved playlists")
+        override suspend fun delete(uri: Uri) {
+            account.api.deletePlaylist(uri.substringAfterLast(':'))
+        }
+        override suspend fun follow(uri: Uri) {
+            account.api.likePlaylist(uri.substringAfterLast(':'))
+        }
+        override suspend fun unfollow(uri: Uri) {
+            account.api.unlikePlaylist(uri.substringAfterLast(':'))
+        }
         override suspend fun join(uri: Uri, invitationToken: String): PlaylistAccess = unavailable("joining collaborative playlists")
         override suspend fun collaboratorInvite(uri: Uri): String = unavailable("collaborative playlist invitations")
         override suspend fun members(uri: Uri): List<PlaylistMember> = emptyList()
@@ -119,10 +154,39 @@ internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by My
         override suspend fun removeMember(uri: Uri, username: String): Unit = unavailable("removing collaborators")
         override suspend fun stopCollaboration(uri: Uri): Unit = unavailable("stopping collaboration")
         override suspend fun addedBy(uri: Uri): List<RowAdder> = emptyList()
-        override suspend fun addTracks(uri: Uri, trackUris: List<Uri>): Unit = unavailable("adding playlist tracks")
-        override suspend fun removeTracks(uri: Uri, uids: List<String>): Unit = unavailable("removing playlist tracks")
-        override suspend fun moveTracks(uri: Uri, uids: List<String>, beforeUid: String?): Unit = unavailable("reordering playlist tracks")
+        override suspend fun addTracks(uri: Uri, trackUris: List<Uri>) {
+            trackUris.forEach { trackUri ->
+                if (!trackUri.startsWith("${app.myspoti.ytmusic.Ytm.PROVIDER}:track:")) unavailable("adding non-YTM tracks to a YTM playlist")
+                account.api.addTrackToPlaylist(uri.substringAfterLast(':'), trackUri.substringAfterLast(':'))
+            }
+        }
+        override suspend fun removeTracks(uri: Uri, uids: List<String>) {
+            val rows = allPlaylistRows(uri)
+            uids.forEach { uid ->
+                val track = rows.firstOrNull { it.uid == uid } ?: unavailable("locating playlist row $uid")
+                account.api.removeTrackFromPlaylist(uri.substringAfterLast(':'), uid, track.uri.substringAfterLast(':'))
+            }
+        }
+        override suspend fun moveTracks(uri: Uri, uids: List<String>, beforeUid: String?) {
+            val rows = allPlaylistRows(uri)
+            uids.forEach { uid ->
+                if (uid == beforeUid) return@forEach
+                if (rows.none { it.uid == uid }) unavailable("locating playlist row $uid")
+                account.api.moveTrackInPlaylist(uri.substringAfterLast(':'), uid, beforeUid)
+            }
+        }
         override suspend fun recommended(uri: Uri, limit: Int, skip: List<Uri>): List<Track> = emptyList()
+    }
+
+    private suspend fun allPlaylistRows(uri: Uri): List<Track> {
+        val out = ArrayList<Track>()
+        var offset: Int? = 0
+        while (offset != null) {
+            val page = account.library.playlistTracks(uri, offset, 100)
+            out += page.items
+            offset = page.nextOffset?.takeIf { it > offset }
+        }
+        return out
     }
 
     private fun unavailable(feature: String): Nothing =
