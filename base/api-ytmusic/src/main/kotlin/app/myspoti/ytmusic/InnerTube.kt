@@ -75,6 +75,16 @@ class InnerTube(
     suspend fun unlikePlaylist(playlistId: String): JsonObject =
         post("like/removelike", body { putJsonObject("target") { put("playlistId", playlistId.removePrefix("VL")) } })
 
+    suspend fun subscribeChannel(channelId: String): JsonObject =
+        post("subscription/subscribe", body {
+            putJsonArray("channelIds") { add(channelId) }
+        })
+
+    suspend fun unsubscribeChannel(channelId: String): JsonObject =
+        post("subscription/unsubscribe", body {
+            putJsonArray("channelIds") { add(channelId) }
+        })
+
     suspend fun createPlaylist(title: String): String {
         val response = post("playlist/create", body {
             put("title", title.trim())
