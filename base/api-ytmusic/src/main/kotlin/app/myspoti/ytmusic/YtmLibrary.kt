@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  *
- * The browse ids (FEmusic_liked_playlists, VLLM, FEmusic_history) are those InnerTune and Metrolist use
+ * The browse ids (FEmusic_liked_playlists, FEmusic_liked_albums, FEmusic_library_corpus_artists,
+ * VLLM, FEmusic_history) are those InnerTune and Metrolist use
  * (https://github.com/z-huang/InnerTune, GPL-3.0, innertube/.../YouTube.kt).
  */
 package app.myspoti.ytmusic
@@ -22,9 +23,32 @@ import app.myspoti.api.account.AccountLibrary
 import app.myspoti.ytmusic.YtmParse.Item
 import kotlinx.serialization.json.JsonObject
 
-/** The account's library on YouTube Music, read on the user's session ([api]): Liked music, its playlists, its history. */
+/** The account's library on YouTube Music, read on the user's session ([api]). */
 class YtmLibrary(private val api: InnerTube, private val maxPages: Int = 20) : AccountLibrary {
     override val provider: String get() = Ytm.PROVIDER
+
+    /** Reads list rows and cards across continuation pages, keeping each provider item once. */
+    private suspend fun items(browseId: String): List<Item> {
+        val out = LinkedHashMap<String, Item>()
+        var answer: JsonObject = api.browse(browseId)
+        var pages = 1
+        while (true) {
+            (YtmParse.rows(answer) + YtmParse.cards(answer)).forEach { item ->
+                out.putIfAbsent(key(item), item)
+            }
+            val token = YtmParse.continuation(answer)
+            if (token == null || pages >= maxPages) return out.values.toList()
+            answer = api.browseMore(token)
+            pages++
+        }
+    }
+
+    private fun key(item: Item): String = when (item) {
+        is Item.Song -> item.track.uri
+        is Item.AlbumItem -> item.album.uri
+        is Item.ArtistItem -> item.artist.uri
+        is Item.PlaylistItem -> item.playlist.uri
+    }
 
     /** The songs of a browse page and of its next pages, until [needed] are there (or the list ends). */
     private suspend fun songs(browseId: String, needed: Int): Pair<List<Track>, Boolean> {
@@ -50,9 +74,16 @@ class YtmLibrary(private val api: InnerTube, private val maxPages: Int = 20) : A
     override suspend fun likedTracks(offset: Int, limit: Int): Page<Track> = page(LIKED_MUSIC, offset, limit)
 
     override suspend fun playlists(): List<Playlist> =
-        YtmParse.cards(api.browse(LIKED_PLAYLISTS)).filterIsInstance<Item.PlaylistItem>().map { it.playlist }
+        items(LIKED_PLAYLISTS).filterIsInstance<Item.PlaylistItem>().map { it.playlist }
 
-    override suspend fun playlistTracks(uri: Uri, offset: Int, limit: Int): Page<Track> = page("VL" + idOf(uri, "playlist"), offset, limit)
+    override suspend fun albums(): List<Album> =
+        items(LIKED_ALBUMS).filterIsInstance<Item.AlbumItem>().map { it.album }
+
+    override suspend fun artists(): List<Artist> =
+        items(LIBRARY_ARTISTS).filterIsInstance<Item.ArtistItem>().map { it.artist }
+
+    override suspend fun playlistTracks(uri: Uri, offset: Int, limit: Int): Page<Track> =
+        page("VL" + idOf(uri, "playlist"), offset, limit)
 
     override suspend fun history(limit: Int): List<Track> =
         YtmParse.rows(api.browse(HISTORY)).filterIsInstance<Item.Song>().map { it.track }.distinctBy { it.uri }.take(limit)
@@ -60,6 +91,8 @@ class YtmLibrary(private val api: InnerTube, private val maxPages: Int = 20) : A
     companion object {
         const val LIKED_MUSIC = "VLLM"
         const val LIKED_PLAYLISTS = "FEmusic_liked_playlists"
+        const val LIKED_ALBUMS = "FEmusic_liked_albums"
+        const val LIBRARY_ARTISTS = "FEmusic_library_corpus_artists"
         const val HISTORY = "FEmusic_history"
 
         /** The id of a `ytmusic:{kind}:{id}` uri (or the bare id). */
