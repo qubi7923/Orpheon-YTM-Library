@@ -43,7 +43,7 @@ internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by My
                 while (offset != null) {
                     val page = account.library.likedTracks(offset, 100)
                     page.items.forEach { out += it.uri }
-                    offset = page.nextOffset
+                    offset = page.nextOffset?.takeIf { it > offset }
                 }
                 out
             }.getOrDefault(emptySet())
@@ -92,7 +92,7 @@ internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by My
             while (offset != null) {
                 val page = tracks(uri, offset, 100)
                 out += page.items
-                offset = page.nextOffset
+                offset = page.nextOffset?.takeIf { it > offset }
             }
             return if (descending) out.reversed() else out
         }
