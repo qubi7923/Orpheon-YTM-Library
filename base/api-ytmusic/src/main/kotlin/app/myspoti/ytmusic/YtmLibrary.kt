@@ -29,7 +29,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -54,9 +53,10 @@ class YtmLibrary(private val api: InnerTube, private val maxPages: Int = 20) : A
         val cached = cachedCollections
         if (cached != null && System.currentTimeMillis() - cached.loadedAt < COLLECTION_CACHE_MS) return@withLock cached
         coroutineScope {
-            val playlists = async { fetchPlaylists() }
-            val albums = async { fetchAlbums() }
-            val artists = async { fetchArtists() }
+            // One unavailable shelf must not hide the other collections from the library.
+            val playlists = async { runCatching { fetchPlaylists() }.getOrDefault(emptyList()) }
+            val albums = async { runCatching { fetchAlbums() }.getOrDefault(emptyList()) }
+            val artists = async { runCatching { fetchArtists() }.getOrDefault(emptyList()) }
             Collections(playlists.await(), albums.await(), artists.await(), System.currentTimeMillis())
                 .also { cachedCollections = it }
         }
