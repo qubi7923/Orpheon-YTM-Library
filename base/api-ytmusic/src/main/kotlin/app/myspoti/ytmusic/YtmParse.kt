@@ -222,7 +222,7 @@ object YtmParse {
     }
 
     /** A page's header (album, artist, playlist): its title, its subtitle and strapline runs, its images. */
-    class Header(val title: String?, val subtitle: List<String>, val artists: List<ArtistRef>, val images: List<Image>, val description: String?)
+    class Header(val title: String?, val subtitle: List<String>, val artists: List<ArtistRef>, val images: List<Image>, val description: String?, val editable: Boolean = false)
 
     fun header(answer: JsonElement): Header? {
         val h = HEADERS.firstNotNullOfOrNull { deep(answer, it).firstOrNull() } ?: return null
@@ -235,6 +235,7 @@ object YtmParse {
             artistsIn(strap).ifEmpty { artistsIn(sub) },
             images(h.o("thumbnail") ?: h.o("foregroundThumbnail")),
             desc,
+            editable = deep(answer, "musicEditablePlaylistDetailHeaderRenderer").isNotEmpty(),
         )
     }
 
