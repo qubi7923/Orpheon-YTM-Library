@@ -10,6 +10,10 @@ import app.myspoti.api.Album
 import app.myspoti.api.Artist
 import app.myspoti.api.ArtistPage
 import app.myspoti.api.Catalog
+import app.myspoti.api.LibraryFilter
+import app.myspoti.api.LibraryItem
+import app.myspoti.api.LibrarySort
+import app.myspoti.api.MediaKind
 import app.myspoti.api.Episode
 import app.myspoti.api.MediaCard
 import app.myspoti.api.Page
@@ -72,6 +76,68 @@ class YtmLibrary(private val api: InnerTube, private val maxPages: Int = 20) : A
     }
 
     override suspend fun likedTracks(offset: Int, limit: Int): Page<Track> = page(LIKED_MUSIC, offset, limit)
+
+    /**
+     * The account's saved collections in the shape used by Myspoti's Library screen.
+     * YouTube Music has no folders or Spotify-style custom ordering; the service order is retained
+     * unless the caller explicitly asks for alphabetical / creator sorting.
+     */
+    suspend fun libraryItems(
+        filter: LibraryFilter = LibraryFilter.ALL,
+        sort: LibrarySort = LibrarySort.RECENTS,
+        offset: Int = 0,
+        limit: Int = 50,
+    ): Page<LibraryItem> {
+        val all = buildList {
+            if (filter == LibraryFilter.ALL || filter == LibraryFilter.PLAYLISTS) {
+                playlists().forEach { p ->
+                    add(LibraryItem(p.uri, MediaKind.PLAYLIST, p.name, p.owner, p.images, false, null, p.trackCount, p.ownerUri))
+                }
+            }
+            if (filter == LibraryFilter.ALL || filter == LibraryFilter.ALBUMS) {
+                albums().forEach { a ->
+                    add(LibraryItem(a.uri, MediaKind.ALBUM, a.name, a.artists.joinToString(", ") { it.name }, a.images, false, null, a.trackCount))
+                }
+            }
+            if (filter == LibraryFilter.ALL || filter == LibraryFilter.ARTISTS) {
+                artists().forEach { a ->
+                    add(LibraryItem(a.uri, MediaKind.ARTIST, a.name, null, a.images, false, null))
+                }
+            }
+        }.let { entries ->
+            when (sort) {
+                LibrarySort.ALPHABETICAL -> entries.sortedBy { it.name.lowercase() }
+                LibrarySort.CREATOR -> entries.sortedBy { it.subtitle.orEmpty().lowercase() }
+                else -> entries
+            }
+        }
+        val safeOffset = offset.coerceAtLeast(0)
+        val safeLimit = limit.coerceAtLeast(0)
+        val page = all.drop(safeOffset).take(safeLimit)
+        val next = (safeOffset + page.size).takeIf { it < all.size }
+        return Page(page, safeOffset, all.size, next)
+    }
+
+    /** Details for a playlist owned by the account or saved from another user. */
+    suspend fun playlist(uri: Uri): Playlist {
+        val id = idOf(uri, "playlist")
+        val answer = api.browse("VL$id")
+        val header = YtmParse.header(answer)
+        val subtitle = header?.subtitle.orEmpty()
+        val rows = YtmParse.rows(answer).filterIsInstance<Item.Song>()
+        val count = subtitle.firstNotNullOfOrNull { text ->
+            Regex("""([\\d,. ]+)\\s+(?:songs?|tracks?)""", RegexOption.IGNORE_CASE)
+                .find(text)?.groupValues?.get(1)?.filter(Char::isDigit)?.toIntOrNull()
+        } ?: rows.size
+        return Playlist(
+            uri = "${Ytm.PROVIDER}:playlist:$id",
+            name = header?.title.orEmpty(),
+            description = header?.description,
+            owner = subtitle.firstOrNull { it.isNotBlank() && !it.contains(Regex("""\\d""")) },
+            images = header?.images.orEmpty(),
+            trackCount = count,
+        )
+    }
 
     override suspend fun playlists(): List<Playlist> =
         items(LIKED_PLAYLISTS).filterIsInstance<Item.PlaylistItem>().map { it.playlist }
