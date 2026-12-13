@@ -136,6 +136,7 @@ class YtmLibrary(private val api: InnerTube, private val maxPages: Int = 20) : A
             owner = subtitle.firstOrNull { it.isNotBlank() && !it.contains(Regex("""\d""")) },
             images = header?.images.orEmpty(),
             trackCount = count,
+            editable = header?.editable == true,
         )
     }
 
