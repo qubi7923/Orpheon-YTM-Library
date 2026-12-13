@@ -28,6 +28,7 @@ import app.myspoti.ytmusic.YtmParse.Item
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import java.io.IOException
 
 /** The account's library on YouTube Music, read on the user's session ([api]). */
 class YtmLibrary(private val api: InnerTube, private val maxPages: Int = 20) : AccountLibrary {
