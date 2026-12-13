@@ -26,6 +26,8 @@ import app.myspoti.api.Uri
 import app.myspoti.api.account.AccountLibrary
 import app.myspoti.ytmusic.YtmParse.Item
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /** The account's library on YouTube Music, read on the user's session ([api]). */
 class YtmLibrary(private val api: InnerTube, private val maxPages: Int = 20) : AccountLibrary {
@@ -76,6 +78,25 @@ class YtmLibrary(private val api: InnerTube, private val maxPages: Int = 20) : A
     }
 
     override suspend fun likedTracks(offset: Int, limit: Int): Page<Track> = page(LIKED_MUSIC, offset, limit)
+
+    /** Save or remove an album. YTM exposes saved albums through their watch-playlist id. */
+    suspend fun setAlbumSaved(uri: Uri, saved: Boolean) {
+        val albumId = idOf(uri, "album")
+        val answer = api.browse(albumId)
+        val playlistId = YtmParse.deep(answer, "watchPlaylistEndpoint")
+            .firstNotNullOfOrNull { it["playlistId"]?.jsonPrimitive?.contentOrNull }
+            ?: YtmParse.deep(answer, "microformatDataRenderer")
+                .firstNotNullOfOrNull { it["urlCanonical"]?.jsonPrimitive?.contentOrNull }
+                ?.let { Regex("[?&]list=([^&]+)").find(it)?.groupValues?.get(1) }
+            ?: throw IOException("YouTube Music did not return the album's library playlist id")
+        if (saved) api.likePlaylist(playlistId) else api.unlikePlaylist(playlistId)
+    }
+
+    /** Follow or unfollow an artist in the signed-in account. */
+    suspend fun setArtistSaved(uri: Uri, saved: Boolean) {
+        val artistId = idOf(uri, "artist")
+        if (saved) api.subscribeChannel(artistId) else api.unsubscribeChannel(artistId)
+    }
 
     /**
      * The account's saved collections in the shape used by Myspoti's Library screen.
@@ -156,7 +177,7 @@ class YtmLibrary(private val api: InnerTube, private val maxPages: Int = 20) : A
         YtmParse.rows(api.browse(HISTORY)).filterIsInstance<Item.Song>().map { it.track }.distinctBy { it.uri }.take(limit)
 
     companion object {
-        const val LIKED_MUSIC = "VLLM"
+        const val LIKED_MUSIC = "FEmusic_liked_videos"
         const val LIKED_PLAYLISTS = "FEmusic_liked_playlists"
         const val LIKED_ALBUMS = "FEmusic_liked_albums"
         const val LIBRARY_ARTISTS = "FEmusic_library_corpus_artists"
