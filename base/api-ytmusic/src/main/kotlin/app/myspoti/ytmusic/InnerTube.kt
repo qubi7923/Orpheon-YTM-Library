@@ -28,8 +28,9 @@ import java.io.IOException
 /**
  * The web app's own API (`music.youtube.com/youtubei/v1/…`) on the user's session: the cookies of
  * their sign-in ([cookies], read from the host's browser when asked) and the auth header made from
- * them. Only reads (browse, search, the watch-next list): nothing that gets a stream, nothing that
- * changes the account. [clientVersion] is the web app's own, read from the page when it is up.
+ * them. It reads browse/search/track metadata and exposes the account's library and playlist
+ * mutations. It never resolves or plays an audio stream. [clientVersion] is read from the web app
+ * page when it is up.
  */
 class InnerTube(
     private val http: OkHttpClient,
