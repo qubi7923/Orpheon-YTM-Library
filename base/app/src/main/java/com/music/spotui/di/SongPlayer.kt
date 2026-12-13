@@ -638,6 +638,13 @@ object SongPlayer {
             prev = s.previous?.let(::songOf),
             next = s.next?.let(::songOf),
         )
+        item?.let { currentItem ->
+            if (uri.startsWith(SPOTIFY_TRACK_PREFIX)) {
+                com.music.spotui.data.api.ListenBrainzScrobbler.onPlayback(
+                    songOf(currentItem), playing, positionMs, durationMs
+                )
+            }
+        }
         // A resume Spotify took because another device played (see resumeThroughExtensions): the
         // song now plays on this phone, so the extensions play it, from where it is.
         resumeAfterPull?.let { (pulledId, at) ->
@@ -3119,6 +3126,7 @@ object SongPlayer {
             if (_nowPlaying.value.let { it.uri != uri || it.contextUri != shown.contextUri || it.contextName != shown.contextName || it.provider != shown.provider })
                 _nowPlaying.value = shown
             val song = localSong(t, dur)
+            com.music.spotui.data.api.ListenBrainzScrobbler.onPlayback(song, isPlaying, pos, dur)
             val likeUri = localSpotifyUri(t)
             val liked = likeUri?.let { likedFor(it, library[it] ?: false) } ?: false
             // Its large cover, as a song Spotify plays shows (the queue keeps the small one).
