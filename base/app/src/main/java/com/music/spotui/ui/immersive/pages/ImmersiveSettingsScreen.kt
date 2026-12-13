@@ -1124,6 +1124,12 @@ private fun AccountsPage(back: () -> Unit) {
     if (passSend) com.music.spotui.pass.PassSendFlow { passSend = false }
     if (passReceive) com.music.spotui.pass.PassReceiveDialog { passReceive = false }
     val isTv = remember { ctx.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK) }
+    // Keep Compose state at the composable page scope, outside the settings-group DSL.
+    var listenBrainzConnected by remember { mutableStateOf(com.music.spotui.data.api.ListenBrainzScrobbler.isConnected(ctx)) }
+    var showListenBrainzDialog by remember { mutableStateOf(false) }
+    var listenBrainzToken by remember { mutableStateOf("") }
+    var listenBrainzError by remember { mutableStateOf<String?>(null) }
+    var listenBrainzChecking by remember { mutableStateOf(false) }
     ImmersivePage(title = stringResource(R.string.accounts_title), onBack = back) {
         // The account provider: where extension plays are counted and the library is read from (one at a time).
         immersiveGroup("account", headerRes = R.string.settings_account_provider_title, footerRes = R.string.settings_account_provider_detail) {
@@ -1148,11 +1154,6 @@ private fun AccountsPage(back: () -> Unit) {
                 if (signingIn) com.music.spotui.ui.components.YtmSignInDialog(onDismiss = { signingIn = false })
             }
         }
-        var listenBrainzConnected by remember { mutableStateOf(com.music.spotui.data.api.ListenBrainzScrobbler.isConnected(ctx)) }
-        var showListenBrainzDialog by remember { mutableStateOf(false) }
-        var listenBrainzToken by remember { mutableStateOf("") }
-        var listenBrainzError by remember { mutableStateOf<String?>(null) }
-        var listenBrainzChecking by remember { mutableStateOf(false) }
         immersiveGroup("listenbrainz") {
             row {
                 ImmersiveGroupRow(
