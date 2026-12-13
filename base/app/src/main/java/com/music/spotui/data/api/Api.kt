@@ -276,6 +276,7 @@ class Api constructor(
         subtitle = context.getString(R.string.lbl_playlist) + (p.owner?.let { " • $it" } ?: ""),
         coverUri = cover(p.images),
         isPlaylist = true,
+        uri = p.uri,
     )
 
     private fun homeItem(c: MediaCard): HomeItem? {
