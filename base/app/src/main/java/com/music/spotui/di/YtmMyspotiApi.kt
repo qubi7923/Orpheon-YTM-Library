@@ -60,6 +60,10 @@ internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by My
                         account.api.likeTrack(uri.substringAfterLast(':'))
                     uri.startsWith("${app.myspoti.ytmusic.Ytm.PROVIDER}:playlist:") ->
                         account.api.likePlaylist(uri.substringAfterLast(':'))
+                    uri.startsWith("${app.myspoti.ytmusic.Ytm.PROVIDER}:album:") ->
+                        account.library.setAlbumSaved(uri, true)
+                    uri.startsWith("${app.myspoti.ytmusic.Ytm.PROVIDER}:artist:") ->
+                        account.library.setArtistSaved(uri, true)
                     else -> unavailable("saving $uri")
                 }
             }
@@ -72,6 +76,10 @@ internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by My
                         account.api.unlikeTrack(uri.substringAfterLast(':'))
                     uri.startsWith("${app.myspoti.ytmusic.Ytm.PROVIDER}:playlist:") ->
                         account.api.unlikePlaylist(uri.substringAfterLast(':'))
+                    uri.startsWith("${app.myspoti.ytmusic.Ytm.PROVIDER}:album:") ->
+                        account.library.setAlbumSaved(uri, false)
+                    uri.startsWith("${app.myspoti.ytmusic.Ytm.PROVIDER}:artist:") ->
+                        account.library.setArtistSaved(uri, false)
                     else -> unavailable("removing $uri")
                 }
             }
