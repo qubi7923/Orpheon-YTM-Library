@@ -1,0 +1,130 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+package com.music.spotui.di
+
+import app.myspoti.api.Library
+import app.myspoti.api.LibraryFilter
+import app.myspoti.api.LibraryItem
+import app.myspoti.api.LibrarySort
+import app.myspoti.api.MediaKind
+import app.myspoti.api.MyspotiApi
+import app.myspoti.api.NotAvailable
+import app.myspoti.api.Page
+import app.myspoti.api.Playlist
+import app.myspoti.api.PlaylistAccess
+import app.myspoti.api.PlaylistMember
+import app.myspoti.api.PlaylistSort
+import app.myspoti.api.RowAdder
+import app.myspoti.api.SavedTrack
+import app.myspoti.api.Track
+import app.myspoti.api.Uri
+import app.myspoti.host.android.MyspotiRuntime
+import app.myspoti.ytmusic.YtmAccount
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * Adapts the signed-in YouTube Music session to the same account/library contract used by the
+ * Immersive library and playlist screens. Playback remains on the app's player/extensions.
+ *
+ * The read side is implemented here. Mutations deliberately fail closed until the corresponding
+ * YouTube Music edit endpoint is implemented; the UI must never report a write that did not happen.
+ */
+internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by MyspotiRuntime.base {
+    override val ready: StateFlow<Boolean> = account.signedIn
+    override val search = account.metadata
+    override val catalog = account.metadata
+
+    override val library: Library = object : Library {
+        override suspend fun contains(uris: List<Uri>): List<Boolean> {
+            val liked = runCatching {
+                val out = HashSet<String>()
+                var offset = 0
+                repeat(100) {
+                    val page = account.library.likedTracks(offset, 100)
+                    page.items.forEach { out += it.uri }
+                    offset = page.nextOffset ?: return@repeat
+                }
+                out
+            }.getOrDefault(emptySet())
+            val collections = runCatching {
+                account.library.libraryItems(LibraryFilter.ALL, offset = 0, limit = 5000).items.mapTo(HashSet()) { it.uri }
+            }.getOrDefault(emptySet())
+            return uris.map { it in liked || it in collections }
+        }
+
+        override suspend fun add(uris: List<Uri>): Unit = unavailable("saving items")
+        override suspend fun remove(uris: List<Uri>): Unit = unavailable("removing saved items")
+
+        override suspend fun items(
+            filter: LibraryFilter,
+            sort: LibrarySort,
+            folderUri: Uri?,
+            offset: Int,
+            limit: Int,
+        ): Page<LibraryItem> {
+            if (folderUri != null) unavailable("library folders")
+            return account.library.libraryItems(filter, sort, offset, limit)
+        }
+
+        override suspend fun likedTracks(offset: Int, limit: Int): Page<SavedTrack> {
+            val page = account.library.likedTracks(offset, limit)
+            return Page(page.items.map { SavedTrack(it, it.addedAt) }, page.offset, page.total, page.nextOffset)
+        }
+
+        override suspend fun pin(uri: Uri): Unit = unavailable("pinning library items")
+        override suspend fun unpin(uri: Uri): Unit = unavailable("unpinning library items")
+        override suspend fun createFolder(name: String, parentFolderUri: Uri?): Uri = unavailable("creating folders")
+        override suspend fun renameFolder(folderUri: Uri, name: String): Unit = unavailable("renaming folders")
+        override suspend fun deleteFolder(folderUri: Uri): Unit = unavailable("deleting folders")
+        override suspend fun moveToFolder(uri: Uri, folderUri: Uri?): Unit = unavailable("moving library items")
+        override val changes: Flow<Unit> = emptyFlow()
+    }
+
+    override val playlists = object : app.myspoti.api.Playlists {
+        override suspend fun playlist(uri: Uri): Playlist = account.library.playlist(uri)
+        override suspend fun tracks(uri: Uri, offset: Int, limit: Int): Page<Track> =
+            account.library.playlistTracks(uri, offset, limit)
+
+        override suspend fun sortedTracks(uri: Uri, sort: PlaylistSort, descending: Boolean): List<Track> {
+            val out = ArrayList<Track>()
+            var offset = 0
+            repeat(100) {
+                val page = tracks(uri, offset, 100)
+                out += page.items
+                offset = page.nextOffset ?: return@repeat
+            }
+            return if (descending) out.reversed() else out
+        }
+
+        override suspend fun mine(): List<Playlist> = account.library.playlists()
+        override suspend fun editable(): List<Playlist> = mine().filter { it.editable }
+
+        override suspend fun create(name: String, folderUri: Uri?): Uri = unavailable("creating playlists")
+        override suspend fun rename(uri: Uri, name: String): Unit = unavailable("renaming playlists")
+        override suspend fun setDescription(uri: Uri, description: String): Unit = unavailable("editing playlist descriptions")
+        override suspend fun access(uri: Uri): PlaylistAccess = unavailable("reading playlist access")
+        override suspend fun setAccess(uri: Uri, access: PlaylistAccess): Unit = unavailable("changing playlist access")
+        override suspend fun published(uri: Uri): Boolean = false
+        override suspend fun setPublished(uri: Uri, published: Boolean): Unit = unavailable("publishing playlists")
+        override suspend fun setCover(uri: Uri, jpeg: ByteArray?): Unit = unavailable("changing playlist covers")
+        override suspend fun delete(uri: Uri): Unit = unavailable("deleting playlists")
+        override suspend fun follow(uri: Uri): Unit = unavailable("saving playlists")
+        override suspend fun unfollow(uri: Uri): Unit = unavailable("removing saved playlists")
+        override suspend fun join(uri: Uri, invitationToken: String): PlaylistAccess = unavailable("joining collaborative playlists")
+        override suspend fun collaboratorInvite(uri: Uri): String = unavailable("collaborative playlist invitations")
+        override suspend fun members(uri: Uri): List<PlaylistMember> = emptyList()
+        override suspend fun leave(uri: Uri): Unit = unavailable("leaving collaborative playlists")
+        override suspend fun setMemberCollaborator(uri: Uri, username: String, collaborator: Boolean): Unit = unavailable("editing collaborators")
+        override suspend fun removeMember(uri: Uri, username: String): Unit = unavailable("removing collaborators")
+        override suspend fun stopCollaboration(uri: Uri): Unit = unavailable("stopping collaboration")
+        override suspend fun addedBy(uri: Uri): List<RowAdder> = emptyList()
+        override suspend fun addTracks(uri: Uri, trackUris: List<Uri>): Unit = unavailable("adding playlist tracks")
+        override suspend fun removeTracks(uri: Uri, uids: List<String>): Unit = unavailable("removing playlist tracks")
+        override suspend fun moveTracks(uri: Uri, uids: List<String>, beforeUid: String?): Unit = unavailable("reordering playlist tracks")
+        override suspend fun recommended(uri: Uri, limit: Int, skip: List<Uri>): List<Track> = emptyList()
+    }
+
+    private fun unavailable(feature: String): Nothing =
+        throw NotAvailable("YouTube Music $feature are not implemented yet")
+}
