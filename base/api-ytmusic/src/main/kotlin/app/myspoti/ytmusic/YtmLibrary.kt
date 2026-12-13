@@ -126,14 +126,14 @@ class YtmLibrary(private val api: InnerTube, private val maxPages: Int = 20) : A
         val subtitle = header?.subtitle.orEmpty()
         val rows = YtmParse.rows(answer).filterIsInstance<Item.Song>()
         val count = subtitle.firstNotNullOfOrNull { text ->
-            Regex("""([\\d,. ]+)\\s+(?:songs?|tracks?)""", RegexOption.IGNORE_CASE)
+            Regex("""([\d,. ]+)\s+(?:songs?|tracks?)""", RegexOption.IGNORE_CASE)
                 .find(text)?.groupValues?.get(1)?.filter(Char::isDigit)?.toIntOrNull()
         } ?: rows.size
         return Playlist(
             uri = "${Ytm.PROVIDER}:playlist:$id",
             name = header?.title.orEmpty(),
             description = header?.description,
-            owner = subtitle.firstOrNull { it.isNotBlank() && !it.contains(Regex("""\\d""")) },
+            owner = subtitle.firstOrNull { it.isNotBlank() && !it.contains(Regex("""\d""")) },
             images = header?.images.orEmpty(),
             trackCount = count,
         )
