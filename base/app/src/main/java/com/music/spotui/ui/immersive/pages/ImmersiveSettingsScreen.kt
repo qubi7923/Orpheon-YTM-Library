@@ -1117,6 +1117,7 @@ private fun AppPage(navController: NavController, back: () -> Unit) {
 @Composable
 private fun AccountsPage(back: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
     // Passing the setup to or from another of the user's devices (a QR code, the same Wi-Fi).
     var passSend by remember { mutableStateOf(false) }
     var passReceive by remember { mutableStateOf(false) }
