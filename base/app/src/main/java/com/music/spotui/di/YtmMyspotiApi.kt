@@ -73,6 +73,7 @@ internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by My
                     else -> unavailable("saving $uri")
                 }
             }
+            invalidateLibrary()
         }
 
         override suspend fun remove(uris: List<Uri>) {
@@ -89,6 +90,7 @@ internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by My
                     else -> unavailable("removing $uri")
                 }
             }
+            invalidateLibrary()
         }
 
         override suspend fun items(
@@ -149,15 +151,18 @@ internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by My
         override suspend fun create(name: String, folderUri: Uri?): Uri {
             if (folderUri != null) unavailable("creating playlists inside folders")
             val id = account.api.createPlaylist(name)
+            invalidateLibrary()
             return "${app.myspoti.ytmusic.Ytm.PROVIDER}:playlist:$id"
         }
         override suspend fun rename(uri: Uri, name: String) {
             requireEditable(uri)
             account.api.renamePlaylist(uri.substringAfterLast(':'), name)
+            invalidateLibrary()
         }
         override suspend fun setDescription(uri: Uri, description: String) {
             requireEditable(uri)
             account.api.setPlaylistDescription(uri.substringAfterLast(':'), description)
+            invalidateLibrary()
         }
         override suspend fun access(uri: Uri): PlaylistAccess = unavailable("reading playlist access")
         override suspend fun setAccess(uri: Uri, access: PlaylistAccess): Unit = unavailable("changing playlist access")
@@ -168,12 +173,15 @@ internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by My
             val playlist = account.library.playlist(uri)
             if (playlist.editable) account.api.deletePlaylist(uri.substringAfterLast(':'))
             else account.api.unlikePlaylist(uri.substringAfterLast(':'))
+            invalidateLibrary()
         }
         override suspend fun follow(uri: Uri) {
             account.api.likePlaylist(uri.substringAfterLast(':'))
+            invalidateLibrary()
         }
         override suspend fun unfollow(uri: Uri) {
             account.api.unlikePlaylist(uri.substringAfterLast(':'))
+            invalidateLibrary()
         }
         override suspend fun join(uri: Uri, invitationToken: String): PlaylistAccess = unavailable("joining collaborative playlists")
         override suspend fun collaboratorInvite(uri: Uri): String = unavailable("collaborative playlist invitations")
@@ -189,6 +197,7 @@ internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by My
                 if (!trackUri.startsWith("${app.myspoti.ytmusic.Ytm.PROVIDER}:track:")) unavailable("adding non-YTM tracks to a YTM playlist")
                 account.api.addTrackToPlaylist(uri.substringAfterLast(':'), trackUri.substringAfterLast(':'))
             }
+            invalidateLibrary()
         }
         override suspend fun removeTracks(uri: Uri, uids: List<String>) {
             requireEditable(uri)
@@ -197,6 +206,7 @@ internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by My
                 val track = rows.firstOrNull { it.uid == uid } ?: unavailable("locating playlist row $uid")
                 account.api.removeTrackFromPlaylist(uri.substringAfterLast(':'), uid, track.uri.substringAfterLast(':'))
             }
+            invalidateLibrary()
         }
         override suspend fun moveTracks(uri: Uri, uids: List<String>, beforeUid: String?) {
             requireEditable(uri)
@@ -206,8 +216,14 @@ internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by My
                 if (rows.none { it.uid == uid }) unavailable("locating playlist row $uid")
                 account.api.moveTrackInPlaylist(uri.substringAfterLast(':'), uid, beforeUid)
             }
+            invalidateLibrary()
         }
         override suspend fun recommended(uri: Uri, limit: Int, skip: List<Uri>): List<Track> = emptyList()
+    }
+
+    private fun invalidateLibrary() {
+        account.library.invalidateCollections()
+        com.music.spotui.data.api.Api.HomeCache.clear()
     }
 
     private suspend fun requireEditable(uri: Uri) {
