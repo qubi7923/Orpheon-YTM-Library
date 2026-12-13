@@ -72,7 +72,7 @@ class YtmLibrary(private val api: InnerTube, private val maxPages: Int = 20) : A
         val (all, more) = songs(browseId, offset + limit)
         val items = all.drop(offset).take(limit)
         val hasNext = all.size > offset + limit || more
-        return Page(items, offset, if (more) all.size + 1 else all.size, if (hasNext) offset + items.size else null)
+        return Page(items, offset, if (more) all.size + 1 else all.size, if (hasNext && items.isNotEmpty()) offset + items.size else null)
     }
 
     override suspend fun likedTracks(offset: Int, limit: Int): Page<Track> = page(LIKED_MUSIC, offset, limit)
