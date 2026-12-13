@@ -22,6 +22,12 @@ import app.myspoti.ytmusic.YtmAccount
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /**
  * Adapts the signed-in YouTube Music session to the same account/library contract used by the
@@ -127,7 +133,18 @@ internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by My
         }
 
         override suspend fun mine(): List<Playlist> = account.library.playlists()
-        override suspend fun editable(): List<Playlist> = mine().filter { it.editable }
+        override suspend fun editable(): List<Playlist> {
+            val gate = Semaphore(4)
+            return coroutineScope {
+                mine().map { saved ->
+                    async(Dispatchers.IO) {
+                        gate.withPermit {
+                            runCatching { account.library.playlist(saved.uri) }.getOrNull()
+                        }
+                    }
+                }.awaitAll().filterNotNull().filter { it.editable }
+            }
+        }
 
         override suspend fun create(name: String, folderUri: Uri?): Uri {
             if (folderUri != null) unavailable("creating playlists inside folders")
