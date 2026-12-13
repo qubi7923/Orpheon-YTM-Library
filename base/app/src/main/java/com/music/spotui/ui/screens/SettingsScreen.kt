@@ -431,7 +431,6 @@ fun SettingsScreen(navController: NavController) {
                 checked = com.music.spotui.data.preferences.AppFontPref.system,
                 onChecked = { com.music.spotui.data.preferences.AppFontPref.set(ctx, it) },
             )
-            LookRow()
             OrientationRow()
             LanguageRow()
             }
@@ -550,32 +549,6 @@ internal fun Section(title: Int) {
 
 @Composable
 private fun Divider() = HorizontalDivider(color = tone(0xFF2A2A2A), modifier = Modifier.padding(top = 8.dp))
-
-/** Classic or Immersive: the choice made in the onboarding, changeable here. */
-@Composable
-private fun LookRow() {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val current = com.music.spotui.data.preferences.LookPref.look
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
-        Text(stringResource(R.string.settings_look_title), color = AppText, fontSize = 16.sp)
-        for (l in com.music.spotui.data.preferences.Look.entries) {
-            val classic = l == com.music.spotui.data.preferences.Look.CLASSIC
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
-                    .semantics { role = Role.RadioButton }
-                    .clickable { com.music.spotui.data.preferences.LookPref.set(ctx, l) }
-                    .padding(vertical = 8.dp),
-            ) {
-                androidx.compose.material3.RadioButton(selected = current == l, onClick = null)
-                Column(Modifier.padding(start = 12.dp)) {
-                    Text(stringResource(if (classic) R.string.look_classic else R.string.look_immersive), color = AppText, fontSize = 15.sp)
-                    Text(stringResource(if (classic) R.string.look_classic_detail else R.string.look_immersive_detail), color = AppMuted, fontSize = 12.sp)
-                }
-            }
-        }
-    }
-}
 
 /** The accent colour of one look, for everyone (the same palette the supporter sheet uses). */
 @Composable
