@@ -28,11 +28,52 @@ import app.myspoti.ytmusic.YtmParse.Item
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.IOException
 
 /** The account's library on YouTube Music, read on the user's session ([api]). */
 class YtmLibrary(private val api: InnerTube, private val maxPages: Int = 20) : AccountLibrary {
     override val provider: String get() = Ytm.PROVIDER
+
+    private data class Collections(
+        val playlists: List<Playlist>,
+        val albums: List<Album>,
+        val artists: List<Artist>,
+        val loadedAt: Long,
+    )
+
+    private val collectionsMutex = Mutex()
+    @Volatile private var cachedCollections: Collections? = null
+
+    /** All library categories share one short-lived snapshot so paging does not refetch every shelf. */
+    private suspend fun collections(): Collections = collectionsMutex.withLock {
+        val cached = cachedCollections
+        if (cached != null && System.currentTimeMillis() - cached.loadedAt < COLLECTION_CACHE_MS) return@withLock cached
+        coroutineScope {
+            val playlists = async { fetchPlaylists() }
+            val albums = async { fetchAlbums() }
+            val artists = async { fetchArtists() }
+            Collections(playlists.await(), albums.await(), artists.await(), System.currentTimeMillis())
+                .also { cachedCollections = it }
+        }
+    }
+
+    fun invalidateCollections() {
+        cachedCollections = null
+    }
+
+    private suspend fun fetchPlaylists(): List<Playlist> =
+        items(LIKED_PLAYLISTS).filterIsInstance<Item.PlaylistItem>().map { it.playlist }
+
+    private suspend fun fetchAlbums(): List<Album> =
+        items(LIKED_ALBUMS).filterIsInstance<Item.AlbumItem>().map { it.album }
+
+    private suspend fun fetchArtists(): List<Artist> =
+        items(LIBRARY_ARTISTS).filterIsInstance<Item.ArtistItem>().map { it.artist }
 
     /** Reads list rows and cards across continuation pages, keeping each provider item once. */
     private suspend fun items(browseId: String): List<Item> {
@@ -91,12 +132,14 @@ class YtmLibrary(private val api: InnerTube, private val maxPages: Int = 20) : A
                 ?.let { Regex("[?&]list=([^&]+)").find(it)?.groupValues?.get(1) }
             ?: throw IOException("YouTube Music did not return the album's library playlist id")
         if (saved) api.likePlaylist(playlistId) else api.unlikePlaylist(playlistId)
+        invalidateCollections()
     }
 
     /** Follow or unfollow an artist in the signed-in account. */
     suspend fun setArtistSaved(uri: Uri, saved: Boolean) {
         val artistId = idOf(uri, "artist")
         if (saved) api.subscribeChannel(artistId) else api.unsubscribeChannel(artistId)
+        invalidateCollections()
     }
 
     /**
@@ -110,19 +153,20 @@ class YtmLibrary(private val api: InnerTube, private val maxPages: Int = 20) : A
         offset: Int = 0,
         limit: Int = 50,
     ): Page<LibraryItem> {
+        val snapshot = collections()
         val all = buildList {
             if (filter == LibraryFilter.ALL || filter == LibraryFilter.PLAYLISTS) {
-                playlists().forEach { p ->
+                snapshot.playlists.forEach { p ->
                     add(LibraryItem(p.uri, MediaKind.PLAYLIST, p.name, p.owner, p.images, false, null, p.trackCount, p.ownerUri))
                 }
             }
             if (filter == LibraryFilter.ALL || filter == LibraryFilter.ALBUMS) {
-                albums().forEach { a ->
+                snapshot.albums.forEach { a ->
                     add(LibraryItem(a.uri, MediaKind.ALBUM, a.name, a.artists.joinToString(", ") { it.name }, a.images, false, null, a.trackCount))
                 }
             }
             if (filter == LibraryFilter.ALL || filter == LibraryFilter.ARTISTS) {
-                artists().forEach { a ->
+                snapshot.artists.forEach { a ->
                     add(LibraryItem(a.uri, MediaKind.ARTIST, a.name, null, a.images, false, null))
                 }
             }
@@ -162,14 +206,11 @@ class YtmLibrary(private val api: InnerTube, private val maxPages: Int = 20) : A
         )
     }
 
-    override suspend fun playlists(): List<Playlist> =
-        items(LIKED_PLAYLISTS).filterIsInstance<Item.PlaylistItem>().map { it.playlist }
+    override suspend fun playlists(): List<Playlist> = collections().playlists
 
-    override suspend fun albums(): List<Album> =
-        items(LIKED_ALBUMS).filterIsInstance<Item.AlbumItem>().map { it.album }
+    override suspend fun albums(): List<Album> = collections().albums
 
-    override suspend fun artists(): List<Artist> =
-        items(LIBRARY_ARTISTS).filterIsInstance<Item.ArtistItem>().map { it.artist }
+    override suspend fun artists(): List<Artist> = collections().artists
 
     override suspend fun playlistTracks(uri: Uri, offset: Int, limit: Int): Page<Track> =
         page("VL" + idOf(uri, "playlist"), offset, limit)
@@ -183,6 +224,7 @@ class YtmLibrary(private val api: InnerTube, private val maxPages: Int = 20) : A
         const val LIKED_ALBUMS = "FEmusic_liked_albums"
         const val LIBRARY_ARTISTS = "FEmusic_library_corpus_artists"
         const val HISTORY = "FEmusic_history"
+        private const val COLLECTION_CACHE_MS = 30_000L
 
         /** The id of a `ytmusic:{kind}:{id}` uri (or the bare id). */
         fun idOf(uri: Uri, kind: String): String {
