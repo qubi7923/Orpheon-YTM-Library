@@ -39,11 +39,11 @@ internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by My
         override suspend fun contains(uris: List<Uri>): List<Boolean> {
             val liked = runCatching {
                 val out = HashSet<String>()
-                var offset = 0
-                repeat(100) {
+                var offset: Int? = 0
+                while (offset != null) {
                     val page = account.library.likedTracks(offset, 100)
                     page.items.forEach { out += it.uri }
-                    offset = page.nextOffset ?: return@repeat
+                    offset = page.nextOffset
                 }
                 out
             }.getOrDefault(emptySet())
@@ -88,11 +88,11 @@ internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by My
 
         override suspend fun sortedTracks(uri: Uri, sort: PlaylistSort, descending: Boolean): List<Track> {
             val out = ArrayList<Track>()
-            var offset = 0
-            repeat(100) {
+            var offset: Int? = 0
+            while (offset != null) {
                 val page = tracks(uri, offset, 100)
                 out += page.items
-                offset = page.nextOffset ?: return@repeat
+                offset = page.nextOffset
             }
             return if (descending) out.reversed() else out
         }
