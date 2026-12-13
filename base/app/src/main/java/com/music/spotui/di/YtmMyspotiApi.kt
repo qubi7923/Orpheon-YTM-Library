@@ -135,9 +135,11 @@ internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by My
             return "${app.myspoti.ytmusic.Ytm.PROVIDER}:playlist:$id"
         }
         override suspend fun rename(uri: Uri, name: String) {
+            requireEditable(uri)
             account.api.renamePlaylist(uri.substringAfterLast(':'), name)
         }
         override suspend fun setDescription(uri: Uri, description: String) {
+            requireEditable(uri)
             account.api.setPlaylistDescription(uri.substringAfterLast(':'), description)
         }
         override suspend fun access(uri: Uri): PlaylistAccess = unavailable("reading playlist access")
@@ -146,7 +148,9 @@ internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by My
         override suspend fun setPublished(uri: Uri, published: Boolean): Unit = unavailable("publishing playlists")
         override suspend fun setCover(uri: Uri, jpeg: ByteArray?): Unit = unavailable("changing playlist covers")
         override suspend fun delete(uri: Uri) {
-            account.api.deletePlaylist(uri.substringAfterLast(':'))
+            val playlist = account.library.playlist(uri)
+            if (playlist.editable) account.api.deletePlaylist(uri.substringAfterLast(':'))
+            else account.api.unlikePlaylist(uri.substringAfterLast(':'))
         }
         override suspend fun follow(uri: Uri) {
             account.api.likePlaylist(uri.substringAfterLast(':'))
@@ -163,12 +167,14 @@ internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by My
         override suspend fun stopCollaboration(uri: Uri): Unit = unavailable("stopping collaboration")
         override suspend fun addedBy(uri: Uri): List<RowAdder> = emptyList()
         override suspend fun addTracks(uri: Uri, trackUris: List<Uri>) {
+            requireEditable(uri)
             trackUris.forEach { trackUri ->
                 if (!trackUri.startsWith("${app.myspoti.ytmusic.Ytm.PROVIDER}:track:")) unavailable("adding non-YTM tracks to a YTM playlist")
                 account.api.addTrackToPlaylist(uri.substringAfterLast(':'), trackUri.substringAfterLast(':'))
             }
         }
         override suspend fun removeTracks(uri: Uri, uids: List<String>) {
+            requireEditable(uri)
             val rows = allPlaylistRows(uri)
             uids.forEach { uid ->
                 val track = rows.firstOrNull { it.uid == uid } ?: unavailable("locating playlist row $uid")
@@ -176,6 +182,7 @@ internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by My
             }
         }
         override suspend fun moveTracks(uri: Uri, uids: List<String>, beforeUid: String?) {
+            requireEditable(uri)
             val rows = allPlaylistRows(uri)
             uids.forEach { uid ->
                 if (uid == beforeUid) return@forEach
@@ -184,6 +191,12 @@ internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by My
             }
         }
         override suspend fun recommended(uri: Uri, limit: Int, skip: List<Uri>): List<Track> = emptyList()
+    }
+
+    private suspend fun requireEditable(uri: Uri) {
+        if (!account.library.playlist(uri).editable) {
+            unavailable("editing a playlist you do not own")
+        }
     }
 
     private suspend fun allPlaylistRows(uri: Uri): List<Track> {
