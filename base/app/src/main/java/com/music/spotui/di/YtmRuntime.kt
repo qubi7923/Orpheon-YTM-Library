@@ -4,6 +4,7 @@ import android.view.ViewGroup
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.myspoti.api.MyspotiApi
 import app.myspoti.api.account.AccountProviders
 import app.myspoti.catalog.ApiProvider
 import app.myspoti.host.android.HiddenPageHost
@@ -47,6 +48,9 @@ object YtmRuntime {
         private set
 
     val chosen: Boolean get() = AccountProviderPref.id == AccountProviders.YTMUSIC
+
+    /** The signed-in YTM account exposed through the app's shared library/catalog contract. */
+    val api: MyspotiApi get() = if (chosen) YtmMyspotiApi(account) else MyspotiRuntime.api
 
     /**
      * Chosen: the session is read. The library and the metadata read YouTube Music's API on the
