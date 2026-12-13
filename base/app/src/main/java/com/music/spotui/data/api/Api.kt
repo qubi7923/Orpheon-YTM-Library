@@ -100,7 +100,7 @@ class Api constructor(
             albums = null; artists = null; home = null; library = null
             libraryRoot = null; folders.clear(); newEpisodes = null
             facets.clear()
-            LikedCache.tracks = null
+            LikedCache.clear()
             ArtistCache.map.clear()
             ScreenCache.clear()
         }
@@ -115,6 +115,13 @@ class Api constructor(
          * All liked songs, loaded once for the whole app (not again by every screen that needs
          * them, nor started over when that screen closes before the end).
          */
+        @Synchronized
+        fun clear() {
+            loading?.cancel()
+            loading = null
+            tracks = null
+        }
+
         @Synchronized
         fun loadOnce(): kotlinx.coroutines.Deferred<List<SongsModel>?> {
             tracks?.let { return kotlinx.coroutines.CompletableDeferred(it) }
