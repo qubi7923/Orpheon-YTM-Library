@@ -37,7 +37,10 @@ object ListenBrainzScrobbler {
     private var scrobbled = false
     private var nowPlayingSentFor = ""
 
-    fun isConnected(context: Context): Boolean = !readToken(context).isNullOrBlank()
+    fun isConnected(context: Context): Boolean = hasToken(context)
+
+    private fun hasToken(context: Context): Boolean =
+        !context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(TOKEN, null).isNullOrBlank()
 
     fun clearToken(context: Context) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(TOKEN).apply()
@@ -86,7 +89,7 @@ object ListenBrainzScrobbler {
     fun onPlayback(song: SongsModel, isPlaying: Boolean, positionMs: Long, durationMs: Long) {
         if (song.isEpisode || song.title.isBlank() || song.singer.isBlank()) return
         val context = runCatching { com.music.spotui.di.Graph.app }.getOrNull() ?: return
-        if (readToken(context).isNullOrBlank()) return
+        if (!hasToken(context)) return
 
         var sendNowPlaying = false
         var sendScrobble = false
