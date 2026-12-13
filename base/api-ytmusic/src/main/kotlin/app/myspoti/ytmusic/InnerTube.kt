@@ -13,6 +13,10 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.add
 import kotlinx.serialization.json.putJsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -56,6 +60,76 @@ class InnerTube(
 
     /** The watch-next list of a song: its own row first (title, artists, album, length). */
     suspend fun next(videoId: String): JsonObject = post("next", body { put("videoId", videoId); put("isAudioOnly", true) })
+
+    /** Save or remove a song from the account's Liked Music collection. */
+    suspend fun likeTrack(videoId: String): JsonObject =
+        post("like/like", body { putJsonObject("target") { put("videoId", videoId) } })
+
+    suspend fun unlikeTrack(videoId: String): JsonObject =
+        post("like/removelike", body { putJsonObject("target") { put("videoId", videoId) } })
+
+    /** Save or remove a playlist from the account's library. */
+    suspend fun likePlaylist(playlistId: String): JsonObject =
+        post("like/like", body { putJsonObject("target") { put("playlistId", playlistId.removePrefix("VL")) } })
+
+    suspend fun unlikePlaylist(playlistId: String): JsonObject =
+        post("like/removelike", body { putJsonObject("target") { put("playlistId", playlistId.removePrefix("VL")) } })
+
+    suspend fun createPlaylist(title: String): String {
+        val response = post("playlist/create", body {
+            put("title", title.trim())
+            put("privacyStatus", "PRIVATE")
+        })
+        return response["playlistId"]?.jsonPrimitive?.contentOrNull
+            ?: throw IOException("${Ytm.PROVIDER}: playlist creation returned no playlist id")
+    }
+
+    suspend fun renamePlaylist(playlistId: String, title: String): JsonObject =
+        editPlaylist(playlistId, buildJsonObject {
+            put("action", "ACTION_SET_PLAYLIST_NAME")
+            put("playlistName", title.trim())
+        })
+
+    suspend fun setPlaylistDescription(playlistId: String, description: String): JsonObject =
+        editPlaylist(playlistId, buildJsonObject {
+            put("action", "ACTION_SET_PLAYLIST_DESCRIPTION")
+            put("playlistDescription", description.trim())
+        })
+
+    suspend fun addTrackToPlaylist(playlistId: String, videoId: String): JsonObject =
+        editPlaylist(playlistId, buildJsonObject {
+            put("action", "ACTION_ADD_VIDEO")
+            put("addedVideoId", videoId)
+        })
+
+    suspend fun removeTrackFromPlaylist(playlistId: String, setVideoId: String, videoId: String): JsonObject =
+        editPlaylist(playlistId, buildJsonObject {
+            put("action", "ACTION_REMOVE_VIDEO")
+            put("setVideoId", setVideoId)
+            put("removedVideoId", videoId)
+        })
+
+    suspend fun moveTrackInPlaylist(playlistId: String, setVideoId: String, successorSetVideoId: String?): JsonObject =
+        editPlaylist(playlistId, buildJsonObject {
+            put("action", "ACTION_MOVE_VIDEO_BEFORE")
+            put("setVideoId", setVideoId)
+            put("movedSetVideoIdSuccessor", successorSetVideoId)
+        })
+
+    suspend fun deletePlaylist(playlistId: String): JsonObject =
+        post("playlist/delete", body { put("playlistId", playlistId.removePrefix("VL")) })
+
+    private suspend fun editPlaylist(playlistId: String, action: JsonObject): JsonObject {
+        val response = post("browse/edit_playlist", body {
+            put("playlistId", playlistId.removePrefix("VL"))
+            putJsonArray("actions") { add(action) }
+        })
+        val status = response["status"]?.jsonPrimitive?.contentOrNull
+        if (status != null && status != "STATUS_SUCCEEDED") {
+            throw IOException("${Ytm.PROVIDER}: playlist edit was rejected")
+        }
+        return response
+    }
 
     private inline fun body(fill: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit): JsonObject {
         val base = context()
