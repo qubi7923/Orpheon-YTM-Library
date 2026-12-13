@@ -25,7 +25,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Myspoti"
+rootProject.name = "MetroOrpheon"
 include(":app")
 include(":api")
 include(":catalog")
