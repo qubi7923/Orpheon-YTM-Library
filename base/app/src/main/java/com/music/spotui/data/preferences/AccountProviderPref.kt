@@ -25,6 +25,8 @@ object AccountProviderPref {
         if (v == id) return
         id = v
         prefs(c).edit().putString(KEY, v).apply()
+        // The library, liked songs and playlist caches belong to the previous account/provider.
+        com.music.spotui.data.api.Api.HomeCache.clear()
         com.music.spotui.di.YtmRuntime.startIfChosen()
     }
 }
