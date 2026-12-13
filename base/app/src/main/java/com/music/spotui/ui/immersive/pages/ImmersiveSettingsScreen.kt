@@ -1130,6 +1130,53 @@ private fun AccountsPage(back: () -> Unit) {
     var listenBrainzToken by remember { mutableStateOf("") }
     var listenBrainzError by remember { mutableStateOf<String?>(null) }
     var listenBrainzChecking by remember { mutableStateOf(false) }
+if (showListenBrainzDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { if (!listenBrainzChecking) showListenBrainzDialog = false },
+            title = { Text("ListenBrainz") },
+            text = {
+                androidx.compose.foundation.layout.Column {
+                    Text("Create a personal token in your ListenBrainz account, then paste it here. The token is encrypted with Android Keystore on this device.")
+                    androidx.compose.material3.OutlinedTextField(
+                        value = listenBrainzToken,
+                        onValueChange = { listenBrainzToken = it; listenBrainzError = null },
+                        label = { Text("Personal access token") },
+                        singleLine = true,
+                        enabled = !listenBrainzChecking,
+                    )
+                    listenBrainzError?.let { Text(it, color = Immersive.Destructive) }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = listenBrainzToken.isNotBlank() && !listenBrainzChecking,
+                    onClick = {
+                        listenBrainzChecking = true
+                        scope.launch {
+                            val result = com.music.spotui.data.api.ListenBrainzScrobbler.validateToken(listenBrainzToken)
+                            result.onSuccess {
+                                runCatching { com.music.spotui.data.api.ListenBrainzScrobbler.saveToken(ctx, listenBrainzToken) }
+                                    .onSuccess { listenBrainzConnected = true; listenBrainzToken = ""; showListenBrainzDialog = false }
+                                    .onFailure { listenBrainzError = it.message ?: "Could not save token" }
+                            }.onFailure { listenBrainzError = it.message ?: "Could not validate token" }
+                            listenBrainzChecking = false
+                        }
+                    },
+                ) { Text(if (listenBrainzChecking) "Checking…" else "Connect") }
+            },
+            dismissButton = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (listenBrainzConnected) TextButton(onClick = {
+                        com.music.spotui.data.api.ListenBrainzScrobbler.clearToken(ctx)
+                        listenBrainzConnected = false
+                        listenBrainzToken = ""
+                        showListenBrainzDialog = false
+                    }) { Text("Disconnect") }
+                    TextButton(enabled = !listenBrainzChecking, onClick = { showListenBrainzDialog = false }) { Text("Cancel") }
+                }
+            },
+        )
+    }
     ImmersivePage(title = stringResource(R.string.accounts_title), onBack = back) {
         // The account provider: where extension plays are counted and the library is read from (one at a time).
         immersiveGroup("account", headerRes = R.string.settings_account_provider_title, footerRes = R.string.settings_account_provider_detail) {
@@ -1165,53 +1212,7 @@ private fun AccountsPage(back: () -> Unit) {
                 )
             }
         }
-        if (showListenBrainzDialog) {
-            androidx.compose.material3.AlertDialog(
-                onDismissRequest = { if (!listenBrainzChecking) showListenBrainzDialog = false },
-                title = { Text("ListenBrainz") },
-                text = {
-                    androidx.compose.foundation.layout.Column {
-                        Text("Create a personal token in your ListenBrainz account, then paste it here. The token is encrypted with Android Keystore on this device.")
-                        androidx.compose.material3.OutlinedTextField(
-                            value = listenBrainzToken,
-                            onValueChange = { listenBrainzToken = it; listenBrainzError = null },
-                            label = { Text("Personal access token") },
-                            singleLine = true,
-                            enabled = !listenBrainzChecking,
-                        )
-                        listenBrainzError?.let { Text(it, color = Immersive.Destructive) }
-                    }
-                },
-                confirmButton = {
-                    TextButton(
-                        enabled = listenBrainzToken.isNotBlank() && !listenBrainzChecking,
-                        onClick = {
-                            listenBrainzChecking = true
-                            scope.launch {
-                                val result = com.music.spotui.data.api.ListenBrainzScrobbler.validateToken(listenBrainzToken)
-                                result.onSuccess {
-                                    runCatching { com.music.spotui.data.api.ListenBrainzScrobbler.saveToken(ctx, listenBrainzToken) }
-                                        .onSuccess { listenBrainzConnected = true; listenBrainzToken = ""; showListenBrainzDialog = false }
-                                        .onFailure { listenBrainzError = it.message ?: "Could not save token" }
-                                }.onFailure { listenBrainzError = it.message ?: "Could not validate token" }
-                                listenBrainzChecking = false
-                            }
-                        },
-                    ) { Text(if (listenBrainzChecking) "Checking…" else "Connect") }
-                },
-                dismissButton = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (listenBrainzConnected) TextButton(onClick = {
-                            com.music.spotui.data.api.ListenBrainzScrobbler.clearToken(ctx)
-                            listenBrainzConnected = false
-                            listenBrainzToken = ""
-                            showListenBrainzDialog = false
-                        }) { Text("Disconnect") }
-                        TextButton(enabled = !listenBrainzChecking, onClick = { showListenBrainzDialog = false }) { Text("Cancel") }
-                    }
-                },
-            )
-        }
+
         immersiveGroup("pass", headerRes = R.string.pass_section) {
             // A TV has no camera: it only receives.
             if (!isTv) row { ImmersiveGroupRow(stringResource(R.string.pass_send), detail = stringResource(R.string.pass_send_detail), chevron = true, onClick = { passSend = true }) }
