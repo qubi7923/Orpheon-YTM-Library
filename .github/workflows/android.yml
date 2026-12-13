@@ -4,7 +4,7 @@ name: Android
 
 on:
   push:
-    branches: [master, main]
+    branches: [master, main, metroorpheon-immersive]
     tags: ["v*"]
   pull_request:
 
@@ -55,7 +55,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         with:
-          name: myspoti-debug
+          name: metroorpheon-debug
           path: base/app/build/outputs/apk/debug/*.apk
           retention-days: 14
 
