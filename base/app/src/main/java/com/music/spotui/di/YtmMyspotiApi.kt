@@ -46,10 +46,10 @@ internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by My
                     offset = page.nextOffset?.takeIf { it > offset }
                 }
                 out
-            }.getOrDefault(emptySet())
+            }.getOrDefault(hashSetOf())
             val collections = runCatching {
                 account.library.libraryItems(LibraryFilter.ALL, offset = 0, limit = 5000).items.mapTo(HashSet()) { it.uri }
-            }.getOrDefault(emptySet())
+            }.getOrDefault(hashSetOf())
             return uris.map { it in liked || it in collections }
         }
 
