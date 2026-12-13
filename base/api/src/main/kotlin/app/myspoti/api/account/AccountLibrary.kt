@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 package app.myspoti.api.account
 
+import app.myspoti.api.Album
+import app.myspoti.api.Artist
 import app.myspoti.api.Page
 import app.myspoti.api.Playlist
 import app.myspoti.api.Track
@@ -23,10 +25,13 @@ object AccountProviders {
 }
 
 /**
- * A neutral read of the signed-in account's own library, for a provider whose full library contract
- * ([app.myspoti.api.Library], [app.myspoti.api.Playlists]) is not implemented: its liked songs, its
- * playlists and their songs, and what it played lately. Uris are the provider's own
- * (`ytmusic:track:{videoId}`, `ytmusic:playlist:{id}`). Read only: nothing is changed on the account.
+ * A neutral read of the signed-in account's own library for providers whose full write contract is
+ * not implemented yet. It exposes the collections the provider makes available: liked songs,
+ * playlists and their tracks, saved albums, followed artists and listening history. Uris are
+ * provider-native (for YouTube Music: `ytmusic:track:{videoId}`, etc.).
+ *
+ * This interface is read-only. Mutations (liking, saving, following and playlist edits) must be
+ * implemented separately by a provider before the UI offers those actions.
  */
 interface AccountLibrary {
     /** The provider's key ([AccountProviders]). */
@@ -40,6 +45,12 @@ interface AccountLibrary {
 
     /** The songs of one of [playlists] (or any playlist the account can see). */
     suspend fun playlistTracks(uri: Uri, offset: Int = 0, limit: Int = 100): Page<Track>
+
+    /** Albums saved to the account's library. */
+    suspend fun albums(): List<Album> = emptyList()
+
+    /** Artists followed by the account. */
+    suspend fun artists(): List<Artist> = emptyList()
 
     /** The songs the account played lately, newest first; empty where the provider keeps no history it shows. */
     suspend fun history(limit: Int = 50): List<Track>
