@@ -50,7 +50,7 @@ import kotlinx.serialization.json.contentOrNull
 class Api constructor(
     private val context: android.content.Context = Graph.app,
 ) {
-    private val api: MyspotiApi get() = MyspotiRuntime.api
+    private val api: MyspotiApi get() = com.music.spotui.di.YtmRuntime.api
 
     private fun stableId(key: String): Int = key.hashCode() and 0x7fffffff
 
@@ -92,7 +92,7 @@ class Api constructor(
         val folders = java.util.concurrent.ConcurrentHashMap<String, List<LibraryEntry>>()
 
         /** A playlist's songs were changed from the app: the next page of it reads them again. */
-        fun invalidatePlaylist(playlistId: String) = PlaylistFresh.drop("spotify:playlist:$playlistId")
+        fun invalidatePlaylist(playlistId: String) = PlaylistFresh.drop(if (playlistId.contains(':')) playlistId else "spotify:playlist:$playlistId")
 
         /** Drop all cached feeds (e.g. on logout / account switch). */
         fun clear() {
@@ -271,7 +271,7 @@ class Api constructor(
     private fun artistOf(a: Artist) = ArtistsModel(name = a.name, coverUri = cover(a.images), id = idOf(a.uri))
 
     private fun playlistEntry(p: Playlist) = LibraryEntry(
-        spotifyId = p.uri.substringAfterLast(':'),
+        spotifyId = if (p.uri.startsWith("spotify:")) p.uri.substringAfterLast(':') else p.uri,
         name = p.name,
         subtitle = context.getString(R.string.lbl_playlist) + (p.owner?.let { " • $it" } ?: ""),
         coverUri = cover(p.images),
@@ -322,7 +322,7 @@ class Api constructor(
         var offset = 0
         while (true) {
             val page = runCatching { api.library.items(filter = LibraryFilter.ARTISTS, offset = offset, limit = 50) }.getOrNull() ?: break
-            page.items.filter { it.kind == MediaKind.ARTIST }.forEach { out += ArtistsModel(it.name, cover(it.images), it.uri.substringAfterLast(':'), it.addedAt.orEmpty()) }
+            page.items.filter { it.kind == MediaKind.ARTIST }.forEach { out += ArtistsModel(it.name, cover(it.images), if (it.uri.startsWith("spotify:")) it.uri.substringAfterLast(':') else it.uri, it.addedAt.orEmpty()) }
             offset = page.nextOffset ?: break
         }
         return out
@@ -974,7 +974,7 @@ class Api constructor(
     suspend fun getPlaylistPage(playlistId: String, force: Boolean = false): Flow<Response<ContextPageModel>> = flow {
         emit(Response.Loading())
         if (!ready()) { emit(Response.Error(notSignedIn())); return@flow }
-        val uri = "spotify:playlist:$playlistId"
+        val uri = if (playlistId.startsWith("spotify:") || playlistId.startsWith("ytmusic:")) playlistId else "spotify:playlist:$playlistId"
         val fresh = if (force) null else PlaylistFresh.get(uri)
         // The first songs are asked for together with the playlist's details, not after them.
         val flowScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.currentCoroutineContext())
@@ -1067,10 +1067,10 @@ class Api constructor(
             coverUri = "", isPlaylist = false, folderUri = item.uri, childCount = item.count ?: 0,
             uri = item.uri, pinned = item.pinned, addedAt = item.addedAt.orEmpty(),
         )
-        MediaKind.PLAYLIST -> LibraryEntry(item.uri.substringAfterLast(':'), item.name,
+        MediaKind.PLAYLIST -> LibraryEntry(if (item.uri.startsWith("spotify:")) item.uri.substringAfterLast(':') else item.uri, item.name,
             context.getString(R.string.lbl_playlist) + (item.subtitle?.let { " • $it" } ?: ""), cover(item.images), isPlaylist = true,
             uri = item.uri, pinned = item.pinned, addedAt = item.addedAt.orEmpty(), ownerUri = item.ownerUri.orEmpty())
-        MediaKind.ALBUM -> LibraryEntry(item.uri.substringAfterLast(':'), item.name,
+        MediaKind.ALBUM -> LibraryEntry(if (item.uri.startsWith("spotify:")) item.uri.substringAfterLast(':') else item.uri, item.name,
             context.getString(R.string.lbl_type_album) + (item.subtitle?.let { " • $it" } ?: ""), cover(item.images), isPlaylist = false, artists = item.subtitle.orEmpty(),
             uri = item.uri, pinned = item.pinned, addedAt = item.addedAt.orEmpty())
         MediaKind.COLLECTION -> if (item.uri == "spotify:collection:tracks") null
