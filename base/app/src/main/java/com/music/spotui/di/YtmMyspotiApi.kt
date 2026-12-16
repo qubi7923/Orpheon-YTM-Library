@@ -2,6 +2,13 @@
 package com.music.spotui.di
 
 import app.myspoti.api.Library
+import app.myspoti.api.BrowsePage
+import app.myspoti.api.Category
+import app.myspoti.api.Home
+import app.myspoti.api.HomeFeed
+import app.myspoti.api.HomeFilter
+import app.myspoti.api.MediaCard
+import app.myspoti.api.Shelf
 import app.myspoti.api.LibraryFilter
 import app.myspoti.api.LibraryItem
 import app.myspoti.api.LibrarySort
@@ -40,6 +47,63 @@ internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by My
     override val ready: StateFlow<Boolean> = account.signedIn
     override val search = account.metadata
     override val catalog = account.metadata
+    override val home: Home = object : Home by MyspotiRuntime.base.home {
+        override suspend fun feed(filter: HomeFilter, itemsPerShelf: Int): HomeFeed {
+            val limit = itemsPerShelf.coerceIn(1, 30)
+            val shelves = ArrayList<Shelf>()
+
+            // A useful YT Music home fallback: show the account's own saved music instead of
+            // delegating to NeutralApi's deliberately empty feed.
+            val collections = runCatching {
+                account.library.libraryItems(
+                    when (filter) {
+                        HomeFilter.PODCASTS -> LibraryFilter.PODCASTS
+                        HomeFilter.AUDIOBOOKS -> LibraryFilter.AUDIOBOOKS
+                        else -> LibraryFilter.ALL
+                    },
+                    offset = 0,
+                    limit = limit,
+                )
+            }.getOrNull()
+            collections?.items?.takeIf { it.isNotEmpty() }?.let { items ->
+                shelves += Shelf(
+                    uri = null,
+                    title = "Your library",
+                    items = items.map { item -> MediaCard(item.uri, item.kind, item.name, item.subtitle, item.images) },
+                    total = collections.total,
+                )
+            }
+
+            if (filter == HomeFilter.ALL || filter == HomeFilter.MUSIC) {
+                val liked = runCatching { account.library.likedTracks(0, limit) }.getOrNull()
+                liked?.items?.takeIf { it.isNotEmpty() }?.let { saved ->
+                    shelves += Shelf(
+                        uri = "${app.myspoti.ytmusic.Ytm.PROVIDER}:playlist:LM",
+                        title = "Liked music",
+                        items = saved.map { row ->
+                            val track = row.track
+                            MediaCard(
+                                track.uri,
+                                MediaKind.TRACK,
+                                track.name,
+                                track.artists.joinToString(", ") { it.name },
+                                track.album?.images.orEmpty(),
+                            )
+                        },
+                        total = liked.total,
+                    )
+                }
+            }
+            return HomeFeed(
+                greeting = "Your music",
+                filters = listOf(HomeFilter.ALL, HomeFilter.MUSIC),
+                shelves = shelves,
+            )
+        }
+
+        override suspend fun categories(): List<Category> = emptyList()
+        override suspend fun category(uri: Uri): BrowsePage = unavailable("browse categories")
+    }
 
     override val library: Library = object : Library {
         override suspend fun contains(uris: List<Uri>): List<Boolean> {
