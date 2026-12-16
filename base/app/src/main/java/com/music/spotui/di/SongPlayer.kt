@@ -1094,7 +1094,9 @@ object SongPlayer {
         // A song of a catalog provider: played alone, from the extensions.
         if (song.startsWith(com.music.spotui.data.catalog.CatalogRuntime.PLAY_PREFIX)) { playCatalogSong(song, context, askExtensions); return }
         val routedId = if (song.startsWith("episode:")) null else spotifyTrackIdForPlayback(song)
-        if (askExtensions && com.music.spotui.extensions.AudioRoute.asks(routedId, com.music.spotui.extensions.Extensions.hasAudioSource())) {
+        val nativeYtm = routedId?.startsWith("ytmusic.") == true &&
+            com.music.spotui.di.YtmRuntime.chosen && com.music.spotui.di.YtmRuntime.signedIn
+        if (askExtensions && (nativeYtm || com.music.spotui.extensions.AudioRoute.asks(routedId, com.music.spotui.extensions.Extensions.hasAudioSource()))) {
             val ctx = if (alone) "" else (contextUri ?: contextRegistry[song]).orEmpty()
             val shuffle = isShuffleOn()
             playThroughExtensions(routedId!!, songs?.firstOrNull { it.spotifyTrackId == routedId }, knownContextName(ctx), { playSong(song, context, contextUri, order, positionMs, askExtensions = false, alone = alone) }) { isLatest, shown ->
@@ -3118,7 +3120,11 @@ object SongPlayer {
             if (isPlaying) spotifyDue = null
             bufferingState.value = false
             // A song an extension streams keeps its Spotify uri: its lyrics, Canvas and artists load as for Spotify.
-            val uri = if (trackId.isNotBlank()) SPOTIFY_TRACK_PREFIX + trackId else "local:${t.id}"
+            val uri = when {
+                trackId.startsWith("ytmusic.") -> "ytmusic:track:" + trackId.removePrefix("ytmusic.")
+                trackId.isNotBlank() -> SPOTIFY_TRACK_PREFIX + trackId
+                else -> "local:" + t.id
+            }
             val songChanged = _nowPlaying.value.uri != uri
             // From the list, its song radio, or the songs the user queued (as Spotify's player says).
             val shown = NowPlaying(uri = uri, contextUri = LocalPlayer.contextUri, contextName = LocalPlayer.contextName,
@@ -3171,7 +3177,7 @@ object SongPlayer {
     /** The Spotify uri of what the local player plays: a song an extension streams or a download; null for a file of the device. */
     private fun localSpotifyUri(t: com.music.spotui.data.local.LocalTrack?): String? {
         t ?: return null
-        return LocalPlayer.spotifyIdOf(t).takeIf { it.isNotBlank() }?.let { SPOTIFY_TRACK_PREFIX + it }
+        return LocalPlayer.spotifyIdOf(t).takeIf { it.isNotBlank() && !it.startsWith("ytmusic.") }?.let { SPOTIFY_TRACK_PREFIX + it }
     }
 
     /** The uri a like of the song shown saves ("" or a local: uri for a file of the device). */
