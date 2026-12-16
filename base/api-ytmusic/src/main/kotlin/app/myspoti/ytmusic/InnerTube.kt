@@ -12,10 +12,13 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.putJsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -62,6 +65,44 @@ class InnerTube(
     /** The watch-next list of a song: its own row first (title, artists, album, length). */
     suspend fun next(videoId: String): JsonObject = post("next", body { put("videoId", videoId); put("isAudioOnly", true) })
 
+    /** Requests the WEB_REMIX player response for an audio-only YouTube Music track. */
+    suspend fun player(videoId: String): JsonObject = post("player", body {
+        put("videoId", videoId)
+        put("contentCheckOk", true)
+        put("racyCheckOk", true)
+        put("isAudioOnly", true)
+    })
+
+    /** Resolves the best directly addressable audio format; SABR/cipher-only formats fail explicitly. */
+    suspend fun audioStream(videoId: String): YtmAudioStream {
+        val response = player(videoId)
+        val status = response["playabilityStatus"]?.jsonObject
+            ?.get("status")?.jsonPrimitive?.contentOrNull
+        if (status != null && status != "OK") {
+            val reason = response["playabilityStatus"]?.jsonObject
+                ?.get("reason")?.jsonPrimitive?.contentOrNull
+            throw IOException("YouTube Music cannot play this track: " + (reason ?: status))
+        }
+        val formats = response["streamingData"]?.jsonObject
+            ?.get("adaptiveFormats")?.jsonArray.orEmpty()
+        val candidates = formats.mapNotNull { value ->
+            val format = value.jsonObject
+            val mime = format["mimeType"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            if (!mime.startsWith("audio/")) return@mapNotNull null
+            val url = format["url"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            YtmAudioStream(
+                url = url,
+                mimeType = mime.substringBefore(';'),
+                bitrate = format["bitrate"]?.jsonPrimitive?.intOrNull ?: 0,
+                contentLength = format["contentLength"]?.jsonPrimitive?.longOrNull,
+                expiresAtEpochSeconds = Regex("[?&]expire=(\\\\d+)")
+                    .find(url)?.groupValues?.getOrNull(1)?.toLongOrNull(),
+            )
+        }
+        return candidates.maxByOrNull { it.bitrate } ?: throw IOException(
+            "YouTube Music returned no direct audio URL (SABR or ciphered formats may need another profile)"
+        )
+    }
     /** Save or remove a song from the account's Liked Music collection. */
     suspend fun likeTrack(videoId: String): JsonObject =
         post("like/like", body { putJsonObject("target") { put("videoId", videoId) } })
