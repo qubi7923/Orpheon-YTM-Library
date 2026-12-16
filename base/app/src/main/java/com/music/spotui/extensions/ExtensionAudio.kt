@@ -224,7 +224,8 @@ object ExtensionAudio {
         Saved.load()
         val key = u.lastPathSegment.orEmpty()
         if (key.startsWith("ytmusic.")) {
-            known[key]?.takeIf { it.fresh }?.let { return it.stream }
+            if (again) known.remove(key)
+            else known[key]?.takeIf { it.fresh }?.let { return it.stream }
             val videoId = key.removePrefix("ytmusic.")
             val resolved = runBlocking(Dispatchers.IO) {
                 val stream = com.music.spotui.di.YtmRuntime.account.api.audioStream(videoId)
