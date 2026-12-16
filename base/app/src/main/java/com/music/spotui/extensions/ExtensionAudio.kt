@@ -13,6 +13,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.runBlocking
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -222,6 +223,29 @@ object ExtensionAudio {
     fun resolve(u: Uri, again: Boolean = false, ahead: Boolean = false): AudioStream? {
         Saved.load()
         val key = u.lastPathSegment.orEmpty()
+        if (key.startsWith("ytmusic.")) {
+            known[key]?.takeIf { it.fresh }?.let { return it.stream }
+            val videoId = key.removePrefix("ytmusic.")
+            val resolved = runBlocking(Dispatchers.IO) {
+                val stream = com.music.spotui.di.YtmRuntime.account.api.audioStream(videoId)
+                val remaining = stream.expiresAtEpochSeconds?.let { (it * 1000L - System.currentTimeMillis()).coerceAtLeast(1L) }
+                AudioStream(
+                    stream.url,
+                    mapOf("User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"),
+                    stream.mimeType,
+                    u.getQueryParameter("duration")?.toLongOrNull(),
+                    "ytmusic",
+                    null,
+                    remaining,
+                    null,
+                    null,
+                    null,
+                    "YouTube Music",
+                )
+            }
+            keep(key, resolved)
+            return resolved
+        }
         if (again) {
             known.remove(key)
             // Its address was refused: the attempt says so, the new ask is an attempt of its own.
@@ -261,7 +285,8 @@ object ExtensionAudio {
         songs: List<SongsModel>, picked: SongsModel, context: String, shuffle: Boolean, contextUri: String = "",
         isLatest: () -> Boolean = { true }, startMs: Long = 0L,
     ): Boolean {
-        if (picked.spotifyTrackId.isBlank() || !Extensions.hasAudioSource()) return false
+        val isYtm = picked.spotifyTrackId.startsWith("ytmusic.")
+        if (picked.spotifyTrackId.isBlank() || (!isYtm && !Extensions.hasAudioSource())) return false
         // Another Spotify Connect device plays: the song goes there, played by Spotify.
         if (com.music.spotui.di.SongPlayer.activeDevice.value != null) return false
         // A song asked ahead (the next one of the queue) is not asked again: the extension would
@@ -269,7 +294,7 @@ object ExtensionAudio {
         // A downloaded song plays from its file whatever the extensions have: asked first, a miss (after
         // up to 13 s) sent a song marked downloaded to Spotify's stream.
         Saved.load()
-        if (!OfflineStore.isDownloaded(picked.spotifyTrackId)) {
+        if (!isYtm && !OfflineStore.isDownloaded(picked.spotifyTrackId)) {
             // A tap waits [Extensions.PICK_AUDIO_MS] for the extensions, then Spotify plays the song.
             // The outer bound also covers a wait in the extension's queue or for extensions still loading.
             // The ask itself goes on longer: an answer that comes after Spotify started the song
@@ -368,7 +393,7 @@ object ExtensionAudio {
      */
     fun queueTrack(s: SongsModel): LocalTrack? =
         OfflineStore.tracks[s.spotifyTrackId]?.takeIf { OfflineStore.isDownloaded(s.spotifyTrackId) }?.let(OfflineStore::toLocalTrack)
-            ?: if (Extensions.hasAudioSource()) localTrack(s) else null
+            ?: if (Extensions.hasAudioSource() || s.spotifyTrackId.startsWith("ytmusic.")) localTrack(s) else null
 
     /** The song's title, artists, album and length from Spotify, for a play that knows only its uri. */
     private suspend fun lookup(trackId: String): SongsModel? = runCatching {
