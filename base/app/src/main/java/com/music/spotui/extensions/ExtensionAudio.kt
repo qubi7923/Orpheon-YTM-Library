@@ -381,7 +381,7 @@ object ExtensionAudio {
      */
     suspend fun enqueue(trackId: String, next: Boolean): Boolean {
         val downloaded = OfflineStore.tracks[trackId]?.takeIf { OfflineStore.isDownloaded(trackId) }?.let(OfflineStore::toLocalTrack)
-        val track = downloaded ?: if (Extensions.hasAudioSource()) lookup(trackId)?.let(::localTrack) else null
+        val track = downloaded ?: if (Extensions.hasAudioSource() || trackId.startsWith("ytmusic.")) lookup(trackId)?.let(::localTrack) else null
         track ?: return false
         withContext(Dispatchers.Main) { LocalPlayer.enqueue(track, next) }
         return true
