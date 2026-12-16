@@ -44,11 +44,29 @@ class InnerTube(
     private val userAgent: String = DESKTOP_USER_AGENT,
     private val nowSeconds: () -> Long = { System.currentTimeMillis() / 1000 },
 ) {
-    private fun context() = buildJsonObject {
+    private data class PlayerClient(
+        val name: String,
+        val version: String,
+        val headerName: String,
+        val userAgent: String,
+    )
+
+    private fun webRemix() = PlayerClient("WEB_REMIX", clientVersion(), "67", userAgent)
+
+    // The Android Music player profile still returns ordinary adaptive audio URLs for many
+    // sessions where the newer WEB_REMIX player response only advertises SABR formats.
+    private val androidMusic = PlayerClient(
+        name = "ANDROID_MUSIC",
+        version = "5.01",
+        headerName = "21",
+        userAgent = "Mozilla/5.0 (Linux; Android 6.0; Nexus 5 Build/MRA58N) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/65.0.3325.181 Mobile Safari/537.36",
+    )
+
+    private fun context(profile: PlayerClient = webRemix()) = buildJsonObject {
         putJsonObject("context") {
             putJsonObject("client") {
-                put("clientName", "WEB_REMIX")
-                put("clientVersion", clientVersion())
+                put("clientName", profile.name)
+                put("clientVersion", profile.version)
                 put("hl", language())
                 put("gl", country())
             }
@@ -183,25 +201,33 @@ class InnerTube(
         return response
     }
 
-    private inline fun body(fill: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit): JsonObject {
-        val base = context()
+    private inline fun body(
+        profile: PlayerClient = webRemix(),
+        fill: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit,
+    ): JsonObject {
+        val base = context(profile)
         return buildJsonObject { base.forEach { (k, v) -> put(k, v) }; fill() }
     }
 
-    private suspend fun post(endpoint: String, body: JsonObject, query: Map<String, String> = emptyMap()): JsonObject {
+    private suspend fun post(
+        endpoint: String,
+        body: JsonObject,
+        query: Map<String, String> = emptyMap(),
+        profile: PlayerClient = webRemix(),
+    ): JsonObject {
         val cookie = cookies()
         val sapisid = Ytm.sapisid(cookie) ?: throw SignedOut(Ytm.PROVIDER)
         val request = Request.Builder()
             .url("${Ytm.ORIGIN}/youtubei/v1/$endpoint".toHttpUrl().newBuilder().addQueryParameter("prettyPrint", "false")
                 .apply { query.forEach { (k, v) -> addQueryParameter(k, v) } }.build())
             .post(body.toString().toRequestBody(JSON))
-            .header("User-Agent", userAgent)
+            .header("User-Agent", profile.userAgent)
             .header("Origin", Ytm.ORIGIN)
             .header("X-Origin", Ytm.ORIGIN)
             .header("Referer", Ytm.HOME_URL)
             .header("X-Goog-AuthUser", "0")
-            .header("X-YouTube-Client-Name", CLIENT_NAME_NUMBER)
-            .header("X-YouTube-Client-Version", clientVersion())
+            .header("X-YouTube-Client-Name", profile.headerName)
+            .header("X-YouTube-Client-Version", profile.version)
             .header("Cookie", cookie!!)
             .header("Authorization", Ytm.authorization(sapisid, nowSeconds()))
             .build()
