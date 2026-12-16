@@ -237,23 +237,30 @@ object ExtensionAudio {
             if (again) known.remove(key)
             else known[key]?.takeIf { it.fresh }?.let { return it.stream }
             val videoId = key.removePrefix("ytmusic.")
-            val resolved = runBlocking(Dispatchers.IO) {
-                val stream = com.music.spotui.di.YtmRuntime.account.api.audioStream(videoId)
-                val remaining = stream.expiresAtEpochSeconds?.let { (it * 1000L - System.currentTimeMillis()).coerceAtLeast(1L) }
-                AudioStream(
-                    stream.url,
-                    mapOf("User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"),
-                    stream.mimeType,
-                    u.getQueryParameter("duration")?.toLongOrNull(),
-                    "ytmusic",
-                    null,
-                    remaining,
-                    null,
-                    null,
-                    null,
-                    "YouTube Music",
-                )
+            val resolved = try {
+                runBlocking(Dispatchers.IO) {
+                    val stream = com.music.spotui.di.YtmRuntime.account.api.audioStream(videoId)
+                    val remaining = stream.expiresAtEpochSeconds?.let { (it * 1000L - System.currentTimeMillis()).coerceAtLeast(1L) }
+                    AudioStream(
+                        stream.url,
+                        mapOf("User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"),
+                        stream.mimeType,
+                        u.getQueryParameter("duration")?.toLongOrNull(),
+                        "ytmusic",
+                        null,
+                        remaining,
+                        null,
+                        null,
+                        null,
+                        "YouTube Music",
+                    )
+                }
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                app.myspoti.host.android.Logbook.log("ytmusic: stream resolution failed (${t.javaClass.simpleName}): ${t.message ?: "no message"}")
+                throw t
             }
+            app.myspoti.host.android.Logbook.log("ytmusic: stream resolved (${resolved.mimeType ?: "unknown MIME"})")
             keep(key, resolved)
             return resolved
         }
@@ -297,9 +304,16 @@ object ExtensionAudio {
         isLatest: () -> Boolean = { true }, startMs: Long = 0L,
     ): Boolean {
         val isYtm = picked.spotifyTrackId.startsWith("ytmusic.")
-        if (picked.spotifyTrackId.isBlank() || (!isYtm && !Extensions.hasAudioSource())) return false
+        if (picked.spotifyTrackId.isBlank() || (!isYtm && !Extensions.hasAudioSource())) {
+            app.myspoti.host.android.Logbook.log("audio: route rejected (id blank or no external source; ytm=$isYtm)")
+            return false
+        }
         // Another Spotify Connect device plays: the song goes there, played by Spotify.
-        if (com.music.spotui.di.SongPlayer.activeDevice.value != null) return false
+        if (com.music.spotui.di.SongPlayer.activeDevice.value != null) {
+            app.myspoti.host.android.Logbook.log("audio: route skipped because a Spotify Connect device is active")
+            return false
+        }
+        if (isYtm) app.myspoti.host.android.Logbook.log("ytmusic: native playback route accepted for ${picked.title}")
         // A song asked ahead (the next one of the queue) is not asked again: the extension would
         // take a second ask for a refused address and resolve it anew.
         // A downloaded song plays from its file whatever the extensions have: asked first, a miss (after
@@ -380,7 +394,13 @@ object ExtensionAudio {
         isLatest: () -> Boolean = { true }, shown: (SongsModel) -> Unit = {}, startMs: Long = 0L,
     ): Boolean {
         val list = AudioRoute.songsFor(trackId, songs) { lookup(trackId) }
-            ?: run { app.myspoti.host.android.Logbook.log("audio: $trackId not found on Spotify, the extensions are not asked"); return false }
+            ?: run {
+                app.myspoti.host.android.Logbook.log("audio: route lookup failed for $trackId (providedSongs=${songs?.size ?: 0}, ytm=${trackId.startsWith("ytmusic.")})")
+                return false
+            }
+        if (trackId.startsWith("ytmusic.")) {
+            app.myspoti.host.android.Logbook.log("ytmusic: route found track (${list.size} item(s), selected=${list.any { it.spotifyTrackId == trackId }})")
+        }
         val picked = list.first { it.spotifyTrackId == trackId }
         if (songs?.any { it.spotifyTrackId == trackId } != true) shown(picked)
         return playList(list, picked, context, shuffle, contextUri, isLatest, startMs)
