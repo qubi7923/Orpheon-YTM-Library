@@ -245,7 +245,13 @@ class InnerTube(
         return withContext(Dispatchers.IO) {
             http.newCall(request).execute().use { r ->
                 if (r.code == 401 || r.code == 403) throw SignedOut(Ytm.PROVIDER)
-                if (!r.isSuccessful) throw IOException("${Ytm.PROVIDER}: $endpoint answered ${r.code}")
+                if (!r.isSuccessful) {
+                    // Preserve a short server diagnostic for player failures (e.g. which client
+                    // context field YouTube rejected); never log request headers or cookies.
+                    val diagnostic = r.body?.string()?.take(600).orEmpty()
+                    throw IOException("${Ytm.PROVIDER}: $endpoint answered ${r.code}" +
+                        if (diagnostic.isBlank()) "" else ": $diagnostic")
+                }
                 val text = r.body.string()
                 runCatching { json.parseToJsonElement(text).jsonObject }.getOrElse { throw IOException("${Ytm.PROVIDER}: $endpoint answer is not JSON") }
             }
