@@ -83,44 +83,55 @@ class InnerTube(
     /** The watch-next list of a song: its own row first (title, artists, album, length). */
     suspend fun next(videoId: String): JsonObject = post("next", body { put("videoId", videoId); put("isAudioOnly", true) })
 
-    /** Requests the WEB_REMIX player response for an audio-only YouTube Music track. */
-    suspend fun player(videoId: String): JsonObject = post("player", body {
+    /** Requests an audio-only player response using a specific YouTube client profile. */
+    private suspend fun player(videoId: String, profile: PlayerClient): JsonObject = post("player", body(profile) {
         put("videoId", videoId)
         put("contentCheckOk", true)
         put("racyCheckOk", true)
         put("isAudioOnly", true)
-    })
+    }, profile = profile)
 
-    /** Resolves the best directly addressable audio format; SABR/cipher-only formats fail explicitly. */
+    /** Keeps WEB_REMIX available for callers that need its player metadata. */
+    suspend fun player(videoId: String): JsonObject = player(videoId, webRemix())
+
+    /** Resolves a direct audio URL, preferring the Android Music profile over WEB_REMIX. */
     suspend fun audioStream(videoId: String): YtmAudioStream {
-        val response = player(videoId)
-        val status = response["playabilityStatus"]?.jsonObject
-            ?.get("status")?.jsonPrimitive?.contentOrNull
-        if (status != null && status != "OK") {
-            val reason = response["playabilityStatus"]?.jsonObject
-                ?.get("reason")?.jsonPrimitive?.contentOrNull
-            throw IOException("YouTube Music cannot play this track: " + (reason ?: status))
+        var lastStatus: String? = null
+        var lastReason: String? = null
+        for (profile in listOf(androidMusic, webRemix())) {
+            val response = player(videoId, profile)
+            val playability = response["playabilityStatus"]?.jsonObject
+            val status = playability?.get("status")?.jsonPrimitive?.contentOrNull
+            val reason = playability?.get("reason")?.jsonPrimitive?.contentOrNull
+            if (status != null && status != "OK") {
+                lastStatus = status
+                lastReason = reason
+                continue
+            }
+            val formats = response["streamingData"]?.jsonObject
+                ?.get("adaptiveFormats")?.jsonArray.orEmpty()
+            val candidates = formats.mapNotNull { value ->
+                val format = value.jsonObject
+                val mime = format["mimeType"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                if (!mime.startsWith("audio/")) return@mapNotNull null
+                val url = format["url"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                YtmAudioStream(
+                    url = url,
+                    mimeType = mime.substringBefore(';'),
+                    bitrate = format["bitrate"]?.jsonPrimitive?.intOrNull ?: 0,
+                    contentLength = format["contentLength"]?.jsonPrimitive?.longOrNull,
+                    expiresAtEpochSeconds = Regex("[?&]expire=(\\\\d+)")
+                        .find(url)?.groupValues?.getOrNull(1)?.toLongOrNull(),
+                )
+            }
+            candidates.maxByOrNull { it.bitrate }?.let { return it }
         }
-        val formats = response["streamingData"]?.jsonObject
-            ?.get("adaptiveFormats")?.jsonArray.orEmpty()
-        val candidates = formats.mapNotNull { value ->
-            val format = value.jsonObject
-            val mime = format["mimeType"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-            if (!mime.startsWith("audio/")) return@mapNotNull null
-            val url = format["url"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-            YtmAudioStream(
-                url = url,
-                mimeType = mime.substringBefore(';'),
-                bitrate = format["bitrate"]?.jsonPrimitive?.intOrNull ?: 0,
-                contentLength = format["contentLength"]?.jsonPrimitive?.longOrNull,
-                expiresAtEpochSeconds = Regex("[?&]expire=(\\d+)")
-                    .find(url)?.groupValues?.getOrNull(1)?.toLongOrNull(),
-            )
+        if (lastStatus != null) {
+            throw IOException("YouTube Music cannot play this track: " + (lastReason ?: lastStatus))
         }
-        return candidates.maxByOrNull { it.bitrate } ?: throw IOException(
-            "YouTube Music returned no direct audio URL (SABR or ciphered formats may need another profile)"
-        )
+        throw IOException("YouTube Music returned no direct audio URL from ANDROID_MUSIC or WEB_REMIX (SABR/cipher-only response)")
     }
+
     /** Save or remove a song from the account's Liked Music collection. */
     suspend fun likeTrack(videoId: String): JsonObject =
         post("like/like", body { putJsonObject("target") { put("videoId", videoId) } })
