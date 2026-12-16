@@ -83,13 +83,12 @@ internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by My
                     shelves += Shelf(
                         uri = "${app.myspoti.ytmusic.Ytm.PROVIDER}:playlist:LM",
                         title = "Liked music",
-                        items = saved.map { row ->
-                            val track = row.track
+                        items = saved.map { track ->
                             MediaCard(
                                 track.uri,
                                 MediaKind.TRACK,
                                 track.name,
-                                track.artists.joinToString(", ") { it.name },
+                                track.artists.joinToString(", ") { artist -> artist.name },
                                 track.album?.images.orEmpty(),
                             )
                         },
