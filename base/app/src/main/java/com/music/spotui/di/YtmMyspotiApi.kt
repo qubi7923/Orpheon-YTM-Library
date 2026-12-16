@@ -65,18 +65,21 @@ internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by My
                     limit = limit,
                 )
             }.getOrNull()
-            collections?.items?.takeIf { it.isNotEmpty() }?.let { items ->
-                shelves += Shelf(
-                    uri = null,
-                    title = "Your library",
-                    items = items.map { item -> MediaCard(item.uri, item.kind, item.name, item.subtitle, item.images) },
-                    total = collections.total,
-                )
+            collections?.let { page ->
+                page.items.takeIf { it.isNotEmpty() }?.let { items ->
+                    shelves += Shelf(
+                        uri = null,
+                        title = "Your library",
+                        items = items.map { item -> MediaCard(item.uri, item.kind, item.name, item.subtitle, item.images) },
+                        total = page.total,
+                    )
+                }
             }
 
             if (filter == HomeFilter.ALL || filter == HomeFilter.MUSIC) {
                 val liked = runCatching { account.library.likedTracks(0, limit) }.getOrNull()
-                liked?.items?.takeIf { it.isNotEmpty() }?.let { saved ->
+                liked?.let { page ->
+                    page.items.takeIf { it.isNotEmpty() }?.let { saved ->
                     shelves += Shelf(
                         uri = "${app.myspoti.ytmusic.Ytm.PROVIDER}:playlist:LM",
                         title = "Liked music",
@@ -90,8 +93,9 @@ internal class YtmMyspotiApi(private val account: YtmAccount) : MyspotiApi by My
                                 track.album?.images.orEmpty(),
                             )
                         },
-                        total = liked.total,
+                        total = page.total,
                     )
+                    }
                 }
             }
             return HomeFeed(
