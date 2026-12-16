@@ -171,11 +171,21 @@ object ExtensionAudio {
      * offline or with the data saver on. A song asked a moment ago is not asked again.
      */
     suspend fun warm(songs: List<SongsModel>) {
-        if (!Extensions.hasAudioSource() || com.music.spotui.data.DataSaver.active || !OfflineStore.isOnline(com.music.spotui.di.Graph.app)) return
+        if (com.music.spotui.data.DataSaver.active || !OfflineStore.isOnline(com.music.spotui.di.Graph.app)) return
         if (com.music.spotui.di.SongPlayer.activeDevice.value != null) return
         val count = if (com.music.spotui.data.DataSaver.metered) 1 else 3
+        // YTM is a built-in source, not an extension: resolve its short-lived stream URLs ahead too.
         songs.asSequence()
-            .filter { it.spotifyTrackId.isNotBlank() && it.playable && !OfflineStore.isDownloaded(it.spotifyTrackId) }
+            .filter { it.spotifyTrackId.startsWith("ytmusic.") && it.playable }
+            .filter { known[it.spotifyTrackId]?.fresh != true }
+            .take(count).toList()
+            .forEach { s ->
+                if (picking.get() > 0) return
+                runCatching { withContext(Dispatchers.IO) { resolve(uri(s), ahead = true) } }
+            }
+        if (!Extensions.hasAudioSource()) return
+        songs.asSequence()
+            .filter { !it.spotifyTrackId.startsWith("ytmusic.") && it.spotifyTrackId.isNotBlank() && it.playable && !OfflineStore.isDownloaded(it.spotifyTrackId) }
             .filter { known[it.spotifyTrackId]?.fresh != true }
             .take(count).toList()
             .forEach { s ->
