@@ -120,7 +120,7 @@ class InnerTube(
                     mimeType = mime.substringBefore(';'),
                     bitrate = format["bitrate"]?.jsonPrimitive?.intOrNull ?: 0,
                     contentLength = format["contentLength"]?.jsonPrimitive?.longOrNull,
-                    expiresAtEpochSeconds = Regex("[?&]expire=(\\\\d+)")
+                    expiresAtEpochSeconds = Regex("[?&]expire=(\\d+)")
                         .find(url)?.groupValues?.getOrNull(1)?.toLongOrNull(),
                 )
             }
