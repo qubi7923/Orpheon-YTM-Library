@@ -1096,6 +1096,11 @@ object SongPlayer {
         val routedId = if (song.startsWith("episode:")) null else spotifyTrackIdForPlayback(song)
         val nativeYtm = routedId?.startsWith("ytmusic.") == true &&
             com.music.spotui.di.YtmRuntime.chosen && com.music.spotui.di.YtmRuntime.signedIn
+        if (routedId?.startsWith("ytmusic.") == true) {
+            app.myspoti.host.android.Logbook.log(
+                "ytmusic: player route selected=${com.music.spotui.di.YtmRuntime.chosen}, signedIn=${com.music.spotui.di.YtmRuntime.signedIn}, native=$nativeYtm, askExtensions=$askExtensions, connectDevice=${activeDevice.value != null}"
+            )
+        }
         if (askExtensions && (nativeYtm || com.music.spotui.extensions.AudioRoute.asks(routedId, com.music.spotui.extensions.Extensions.hasAudioSource()))) {
             val ctx = if (alone) "" else (contextUri ?: contextRegistry[song]).orEmpty()
             val shuffle = isShuffleOn()
@@ -3249,7 +3254,11 @@ object SongPlayer {
      */
     private fun playCatalogSong(song: String, context: Context?, askExtensions: Boolean) {
         val uri = song.removePrefix(com.music.spotui.data.catalog.CatalogRuntime.PLAY_PREFIX)
-        val key = com.music.spotui.data.catalog.CatalogRuntime.keyOf(uri) ?: return
+        val key = com.music.spotui.data.catalog.CatalogRuntime.keyOf(uri) ?: run {
+            app.myspoti.host.android.Logbook.log("catalog: cannot create playback key for $uri")
+            return
+        }
+        app.myspoti.host.android.Logbook.log("catalog: resolving track for playback (provider=${key.substringBefore('.')})")
         app.myspoti.host.android.MyspotiRuntime.scope.launch {
             val t = try { api.catalog.track(uri) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 app.myspoti.host.android.Logbook.log("catalog: $uri not read: ${e.message ?: e.javaClass.simpleName}")
