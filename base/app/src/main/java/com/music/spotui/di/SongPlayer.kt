@@ -1101,7 +1101,9 @@ object SongPlayer {
                 "ytmusic: player route selected=${com.music.spotui.di.YtmRuntime.chosen}, signedIn=${com.music.spotui.di.YtmRuntime.signedIn}, native=$nativeYtm, askExtensions=$askExtensions, connectDevice=${activeDevice.value != null}"
             )
         }
-        if (askExtensions && (nativeYtm || com.music.spotui.extensions.AudioRoute.asks(routedId, com.music.spotui.extensions.Extensions.hasAudioSource()))) {
+        // Native YouTube Music is a built-in audio route, not an external extension.
+        // It must remain available when callers disable extension lookups (askExtensions=false).
+        if (nativeYtm || (askExtensions && com.music.spotui.extensions.AudioRoute.asks(routedId, com.music.spotui.extensions.Extensions.hasAudioSource()))) {
             val ctx = if (alone) "" else (contextUri ?: contextRegistry[song]).orEmpty()
             val shuffle = isShuffleOn()
             playThroughExtensions(routedId!!, songs?.firstOrNull { it.spotifyTrackId == routedId }, knownContextName(ctx), { playSong(song, context, contextUri, order, positionMs, askExtensions = false, alone = alone) }) { isLatest, shown ->
