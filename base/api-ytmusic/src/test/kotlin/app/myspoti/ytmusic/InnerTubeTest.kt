@@ -67,6 +67,25 @@ class InnerTubeTest {
         assertEquals("1.2.3", client["clientVersion"]!!.jsonPrimitive.content)
     }
 
+    @Test fun `Android Music uses the native Android client identity and no browser origin headers`() = runTest {
+        val audioUrl = "https://rr1---sn.googlevideo.com/videoplayback?expire=1900000000"
+        val rec = Recorded { _, _ ->
+            """{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[{"mimeType":"audio/webm; codecs=\\"opus\\"","url":"$audioUrl","bitrate":160000}]}}"""
+        }
+        val stream = api(rec).audioStream("vidAAAAAAA1")
+        assertEquals(audioUrl, stream.url)
+        val (request, body) = rec.requests.single()
+        assertEquals("21", request.header("X-YouTube-Client-Name"))
+        assertEquals("8.39.42", request.header("X-YouTube-Client-Version"))
+        assertTrue(request.header("User-Agent")!!.startsWith("com.google.android.apps.youtube.music/8.39.42"))
+        assertNull(request.header("Origin"))
+        assertNull(request.header("X-Origin"))
+        assertNull(request.header("Referer"))
+        val client = Json.parseToJsonElement(body).jsonObject["context"]!!.jsonObject["client"]!!.jsonObject
+        assertEquals("ANDROID_MUSIC", client["clientName"]!!.jsonPrimitive.content)
+        assertEquals("8.39.42", client["clientVersion"]!!.jsonPrimitive.content)
+    }
+
     @Test fun `signed out, nothing is asked`() = runTest {
         val rec = Recorded { _, _ -> "{}" }
         assertTrue(runCatching { api(rec, cookies = "PREF=x").browse("VLLM") }.exceptionOrNull() is SignedOut)
