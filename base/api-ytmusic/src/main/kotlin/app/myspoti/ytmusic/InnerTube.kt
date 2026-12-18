@@ -49,17 +49,18 @@ class InnerTube(
         val version: String,
         val headerName: String,
         val userAgent: String,
+        val origin: String? = null,
     )
 
-    private fun webRemix() = PlayerClient("WEB_REMIX", clientVersion(), "67", userAgent)
+    private fun webRemix() = PlayerClient("WEB_REMIX", clientVersion(), "67", userAgent, Ytm.ORIGIN)
 
     // The Android Music player profile still returns ordinary adaptive audio URLs for many
     // sessions where the newer WEB_REMIX player response only advertises SABR formats.
     private val androidMusic = PlayerClient(
         name = "ANDROID_MUSIC",
-        version = "5.01",
+        version = "8.39.42",
         headerName = "21",
-        userAgent = "Mozilla/5.0 (Linux; Android 6.0; Nexus 5 Build/MRA58N) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/65.0.3325.181 Mobile Safari/537.36",
+        userAgent = "com.google.android.apps.youtube.music/8.39.42 (Linux; U; Android 15; en_US; Pixel 9 Pro; Build/AP4A.250205.002) gzip",
     )
 
     private fun context(profile: PlayerClient = webRemix()) = buildJsonObject {
@@ -239,14 +240,19 @@ class InnerTube(
                 .apply { query.forEach { (k, v) -> addQueryParameter(k, v) } }.build())
             .post(body.toString().toRequestBody(JSON))
             .header("User-Agent", profile.userAgent)
-            .header("Origin", Ytm.ORIGIN)
-            .header("X-Origin", Ytm.ORIGIN)
-            .header("Referer", Ytm.HOME_URL)
             .header("X-Goog-AuthUser", "0")
             .header("X-YouTube-Client-Name", profile.headerName)
             .header("X-YouTube-Client-Version", profile.version)
             .header("Cookie", cookie!!)
             .header("Authorization", Ytm.authorization(sapisid, nowSeconds()))
+            .apply {
+                // Browser clients need their site origin; native Android clients must not send it.
+                profile.origin?.let { origin ->
+                    header("Origin", origin)
+                    header("X-Origin", origin)
+                    header("Referer", "$origin/")
+                }
+            }
             .build()
         return withContext(Dispatchers.IO) {
             http.newCall(request).execute().use { r ->
