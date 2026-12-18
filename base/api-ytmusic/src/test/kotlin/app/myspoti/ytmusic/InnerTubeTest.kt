@@ -70,7 +70,7 @@ class InnerTubeTest {
     @Test fun `Android Music uses the native Android client identity and no browser origin headers`() = runTest {
         val audioUrl = "https://rr1---sn.googlevideo.com/videoplayback?expire=1900000000"
         val rec = Recorded { _, _ ->
-            """{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[{"mimeType":"audio/webm; codecs=\\"opus\\"","url":"$audioUrl","bitrate":160000}]}}"""
+            """{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[{"mimeType":"audio/webm","url":"$audioUrl","bitrate":160000}]}}"""
         }
         val stream = api(rec).audioStream("vidAAAAAAA1")
         assertEquals(audioUrl, stream.url)
