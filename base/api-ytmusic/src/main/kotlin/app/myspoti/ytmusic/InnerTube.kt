@@ -98,14 +98,23 @@ class InnerTube(
     suspend fun audioStream(videoId: String): YtmAudioStream {
         var lastStatus: String? = null
         var lastReason: String? = null
+        var lastError: String? = null
         for (profile in listOf(androidMusic, webRemix())) {
-            val response = player(videoId, profile)
+            // A rejected client profile must not prevent trying the next one. In particular,
+            // ANDROID_MUSIC can return HTTP 400 for a session while WEB_REMIX still works.
+            val response = try {
+                player(videoId, profile)
+            } catch (e: IOException) {
+                lastError = "${profile.name}: ${e.message}"
+                continue
+            }
             val playability = response["playabilityStatus"]?.jsonObject
             val status = playability?.get("status")?.jsonPrimitive?.contentOrNull
             val reason = playability?.get("reason")?.jsonPrimitive?.contentOrNull
             if (status != null && status != "OK") {
                 lastStatus = status
                 lastReason = reason
+                lastError = "${profile.name}: ${reason ?: status}"
                 continue
             }
             val formats = response["streamingData"]?.jsonObject
@@ -125,11 +134,12 @@ class InnerTube(
                 )
             }
             candidates.maxByOrNull { it.bitrate }?.let { return it }
+            lastError = "${profile.name}: no direct audio URL (SABR/cipher-only response)"
         }
         if (lastStatus != null) {
             throw IOException("YouTube Music cannot play this track: " + (lastReason ?: lastStatus))
         }
-        throw IOException("YouTube Music returned no direct audio URL from ANDROID_MUSIC or WEB_REMIX (SABR/cipher-only response)")
+        throw IOException("YouTube Music could not resolve audio with ANDROID_MUSIC or WEB_REMIX: " + (lastError ?: "no direct audio URL"))
     }
 
     /** Save or remove a song from the account's Liked Music collection. */
