@@ -53,6 +53,15 @@ class InnerTube(
 
     private fun webRemix() = PlayerClient("WEB_REMIX", clientVersion(), "67", userAgent)
 
+    // IOS is a separate first-party player profile and can still expose direct audio URLs
+    // when WEB_REMIX only advertises SABR streams.
+    private val ios = PlayerClient(
+        name = "IOS",
+        version = "21.26.4",
+        headerName = "5",
+        userAgent = "com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+    )
+
     // The Android Music player profile still returns ordinary adaptive audio URLs for many
     // sessions where the newer WEB_REMIX player response only advertises SABR formats.
     private val androidMusic = PlayerClient(
@@ -99,7 +108,7 @@ class InnerTube(
         var lastStatus: String? = null
         var lastReason: String? = null
         var lastError: String? = null
-        for (profile in listOf(androidMusic, webRemix())) {
+        for (profile in listOf(androidMusic, webRemix(), ios)) {
             // A rejected client profile must not prevent trying the next one. In particular,
             // ANDROID_MUSIC can return HTTP 400 for a session while WEB_REMIX still works.
             val response = try {
