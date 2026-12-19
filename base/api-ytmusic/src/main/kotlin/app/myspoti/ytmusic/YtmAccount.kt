@@ -27,6 +27,7 @@ class YtmAccount(
     val api = InnerTube(
         http, cookies = { cookies.header(Ytm.ORIGIN) },
         clientVersion = { page.pageInfo("clientVersion") ?: InnerTube.DEFAULT_CLIENT_VERSION },
+        apiKey = { page.apiKey },
         language = { page.pageInfo("hl") ?: language() }, country = { page.pageInfo("gl") ?: country() },
     )
     val library = YtmLibrary(api)
