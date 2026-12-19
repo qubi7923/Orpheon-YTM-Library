@@ -30,10 +30,9 @@ import java.io.IOException
 
 /**
  * The web app's own API (`music.youtube.com/youtubei/v1/…`) on the user's session: the cookies of
- * their sign-in ([cookies], read from the host's browser when asked) and the auth header made from
- * them. It reads browse/search/track metadata and exposes the account's library and playlist
- * mutations. It never resolves or plays an audio stream. [clientVersion] is read from the web app
- * page when it is up.
+ * their sign-in ([cookies], read from the host's browser when asked) for music metadata and library
+ * operations. Playback resolution additionally tries public Android player identity separately;
+ * native Android requests do not reuse browser cookies or SAPISID auth.
  */
 class InnerTube(
     private val http: OkHttpClient,
@@ -60,11 +59,13 @@ class InnerTube(
 
     // The standard TV client is a separate fallback: unlike ANDROID_MUSIC it does not require
     // a signed-in music-client session, and can still return direct audio formats.
-    private val tvHtml5 = PlayerClient(
-        name = "TVHTML5",
-        version = "7.20260311.12.00",
-        headerName = "7",
-        userAgent = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
+    // Standard YouTube Android player identity. This is NOT ANDROID_MUSIC: it uses the
+    // public Android client context and must not inherit the browser's SAPISID cookies.
+    private val android = PlayerClient(
+        name = "ANDROID",
+        version = "20.01.35",
+        headerName = "3",
+        userAgent = "com.google.android.youtube/20.01.35 (Linux; U; Android 15; en_US; 23030RAC7Y Build/AP3A.241005.015) gzip",
         endpoint = "https://www.youtube.com",
         requiresAuth = false,
         apiKey = true,
@@ -86,7 +87,14 @@ class InnerTube(
                 put("clientVersion", profile.version)
                 put("hl", language())
                 put("gl", country())
-                if (profile.name == "TVHTML5") put("userAgent", profile.userAgent)
+                if (profile.name == "ANDROID") {
+                    put("androidSdkVersion", 35)
+                    put("osName", "Android")
+                    put("osVersion", "15")
+                    put("platform", "MOBILE")
+                    put("deviceMake", "Xiaomi")
+                    put("deviceModel", "23030RAC7Y")
+                }
             }
         }
     }
@@ -112,12 +120,13 @@ class InnerTube(
     /** Keeps WEB_REMIX available for callers that need its player metadata. */
     suspend fun player(videoId: String): JsonObject = player(videoId, webRemix())
 
-    /** Resolves a direct audio URL, preferring the Android Music profile over WEB_REMIX. */
+    /** Resolves a direct audio URL using the Music and standard Android player identities. */
     suspend fun audioStream(videoId: String): YtmAudioStream {
         val failures = mutableListOf<String>()
-        for (profile in listOf(androidMusic, webRemix(), tvHtml5)) {
-            // Keep playback requests on Android Music and the web Music client. A failure from
-            // one profile must not prevent trying the other.
+        for (profile in listOf(androidMusic, webRemix(), android)) {
+            // Try the authenticated Music client, the authenticated web Music client, then
+            // the standard Android YouTube client. The latter is a distinct unauthenticated
+            // player identity; never send it the WebView's cookies.
             val response = try {
                 player(videoId, profile)
             } catch (e: IOException) {
