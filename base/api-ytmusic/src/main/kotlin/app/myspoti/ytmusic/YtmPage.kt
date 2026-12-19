@@ -17,6 +17,9 @@ class YtmPage(val bridge: PageBridge) {
     /** The web app's version and language as the page says them (for the API's requests). */
     fun pageInfo(key: String): String? = (bridge.info.value?.get(key) as? JsonPrimitive)?.contentOrNull
 
+    /** The web app's public InnerTube API key, used only for the standard YouTube player fallback. */
+    val apiKey: String? get() = pageInfo("apiKey")
+
     companion object {
         /** The page script, bundled as a resource of this module. */
         val SCRIPT: String by lazy {
