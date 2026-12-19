@@ -30,7 +30,8 @@
 
   const announce = () => post({
     type: 'ready', page: gen, signedIn: cfg('LOGGED_IN') === true,
-    clientVersion: cfg('INNERTUBE_CLIENT_VERSION') || null, hl: cfg('HL') || null, gl: cfg('GL') || null,
+    clientVersion: cfg('INNERTUBE_CLIENT_VERSION') || null, apiKey: cfg('INNERTUBE_API_KEY') || null,
+    hl: cfg('HL') || null, gl: cfg('GL') || null,
   });
 
   window.MyspotiPage = {
