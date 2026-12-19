@@ -43,6 +43,7 @@ class InnerTube(
     private val country: () -> String = { "US" },
     private val userAgent: String = DESKTOP_USER_AGENT,
     private val nowSeconds: () -> Long = { System.currentTimeMillis() / 1000 },
+    private val apiKey: () -> String? = { null },
 ) {
     private data class PlayerClient(
         val name: String,
@@ -50,9 +51,24 @@ class InnerTube(
         val headerName: String,
         val userAgent: String,
         val origin: String? = null,
+        val endpoint: String = Ytm.ORIGIN,
+        val requiresAuth: Boolean = true,
+        val apiKey: Boolean = false,
     )
 
     private fun webRemix() = PlayerClient("WEB_REMIX", clientVersion(), "67", userAgent, Ytm.ORIGIN)
+
+    // The standard TV client is a separate fallback: unlike ANDROID_MUSIC it does not require
+    // a signed-in music-client session, and can still return direct audio formats.
+    private val tvHtml5 = PlayerClient(
+        name = "TVHTML5",
+        version = "7.20260311.12.00",
+        headerName = "7",
+        userAgent = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
+        endpoint = "https://www.youtube.com",
+        requiresAuth = false,
+        apiKey = true,
+    )
 
     // The Android Music player profile still returns ordinary adaptive audio URLs for many
     // sessions where the newer WEB_REMIX player response only advertises SABR formats.
@@ -70,6 +86,7 @@ class InnerTube(
                 put("clientVersion", profile.version)
                 put("hl", language())
                 put("gl", country())
+                if (profile.name == "TVHTML5") put("userAgent", profile.userAgent)
             }
         }
     }
@@ -98,7 +115,7 @@ class InnerTube(
     /** Resolves a direct audio URL, preferring the Android Music profile over WEB_REMIX. */
     suspend fun audioStream(videoId: String): YtmAudioStream {
         val failures = mutableListOf<String>()
-        for (profile in listOf(androidMusic, webRemix())) {
+        for (profile in listOf(androidMusic, webRemix(), tvHtml5)) {
             // Keep playback requests on Android Music and the web Music client. A failure from
             // one profile must not prevent trying the other.
             val response = try {
@@ -233,18 +250,23 @@ class InnerTube(
         query: Map<String, String> = emptyMap(),
         profile: PlayerClient = webRemix(),
     ): JsonObject {
-        val cookie = cookies()
-        val sapisid = Ytm.sapisid(cookie) ?: throw SignedOut(Ytm.PROVIDER)
+        val cookie = if (profile.requiresAuth) cookies() else null
+        val sapisid = if (profile.requiresAuth) Ytm.sapisid(cookie) ?: throw SignedOut(Ytm.PROVIDER) else null
         val request = Request.Builder()
-            .url("${Ytm.ORIGIN}/youtubei/v1/$endpoint".toHttpUrl().newBuilder().addQueryParameter("prettyPrint", "false")
+            .url("${profile.endpoint}/youtubei/v1/$endpoint".toHttpUrl().newBuilder().addQueryParameter("prettyPrint", "false")
+                .apply { if (profile.apiKey) apiKey()?.takeIf { it.isNotBlank() }?.let { addQueryParameter("key", it) } }
                 .apply { query.forEach { (k, v) -> addQueryParameter(k, v) } }.build())
             .post(body.toString().toRequestBody(JSON))
             .header("User-Agent", profile.userAgent)
             .header("X-Goog-AuthUser", "0")
             .header("X-YouTube-Client-Name", profile.headerName)
             .header("X-YouTube-Client-Version", profile.version)
-            .header("Cookie", cookie!!)
-            .header("Authorization", Ytm.authorization(sapisid, nowSeconds()))
+            .apply {
+                if (cookie != null && sapisid != null) {
+                    header("Cookie", cookie)
+                    header("Authorization", Ytm.authorization(sapisid, nowSeconds(), profile.origin ?: Ytm.ORIGIN))
+                }
+            }
             .apply {
                 // Browser clients need their site origin; native Android clients must not send it.
                 profile.origin?.let { origin ->
