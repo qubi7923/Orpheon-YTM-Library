@@ -67,13 +67,13 @@ class InnerTubeTest {
         assertEquals("1.2.3", client["clientVersion"]!!.jsonPrimitive.content)
     }
 
-    @Test fun `TV player is tried when music clients require sign-in or only return SABR`() = runTest {
+    @Test fun `standard Android player is tried when music clients require sign-in or only return SABR`() = runTest {
         val audioUrl = "https://rr1---sn.googlevideo.com/videoplayback?expire=1900000000"
         val rec = Recorded { request, _ ->
             when (request.header("X-YouTube-Client-Name")) {
                 "21" -> """{"playabilityStatus":{"status":"LOGIN_REQUIRED","reason":"Zaloguj się"}}"""
                 "67" -> """{"playabilityStatus":{"status":"OK"},"streamingData":{"serverAbrStreamingUrl":"https://example.test/sabr","adaptiveFormats":[]}}"""
-                "7" -> """{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[{"mimeType":"audio/webm","url":"$audioUrl","bitrate":160000}]}}"""
+                "3" -> """{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[{"mimeType":"audio/webm","url":"$audioUrl","bitrate":160000}]}}"""
                 else -> "{}"
             }
         }
@@ -89,13 +89,17 @@ class InnerTubeTest {
         assertEquals("ANDROID_MUSIC", androidClient["clientName"]!!.jsonPrimitive.content)
         val (tvRequest, tvBody) = rec.requests[2]
         assertEquals("https://www.youtube.com/youtubei/v1/player?prettyPrint=false&key=test-key", tvRequest.url.toString())
-        assertEquals("7", tvRequest.header("X-YouTube-Client-Name"))
-        assertEquals("7.20260311.12.00", tvRequest.header("X-YouTube-Client-Version"))
+        assertEquals("3", tvRequest.header("X-YouTube-Client-Name"))
+        assertEquals("20.01.35", tvRequest.header("X-YouTube-Client-Version"))
+        assertTrue(tvRequest.header("User-Agent")!!.startsWith("com.google.android.youtube/20.01.35"))
         assertNull(tvRequest.header("Cookie"))
         assertNull(tvRequest.header("Authorization"))
-        val tvClient = Json.parseToJsonElement(tvBody).jsonObject["context"]!!.jsonObject["client"]!!.jsonObject
-        assertEquals("TVHTML5", tvClient["clientName"]!!.jsonPrimitive.content)
-        assertEquals("7.20260311.12.00", tvClient["clientVersion"]!!.jsonPrimitive.content)
+        val androidClient = Json.parseToJsonElement(tvBody).jsonObject["context"]!!.jsonObject["client"]!!.jsonObject
+        assertEquals("ANDROID", androidClient["clientName"]!!.jsonPrimitive.content)
+        assertEquals("20.01.35", androidClient["clientVersion"]!!.jsonPrimitive.content)
+        assertEquals("Xiaomi", androidClient["deviceMake"]!!.jsonPrimitive.content)
+        assertEquals("23030RAC7Y", androidClient["deviceModel"]!!.jsonPrimitive.content)
+        assertEquals(35, androidClient["androidSdkVersion"]!!.jsonPrimitive.content.toInt())
     }
 
     @Test fun `signed out, nothing is asked`() = runTest {
