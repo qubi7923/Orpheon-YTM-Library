@@ -38,7 +38,7 @@ class InnerTubeTest {
     private fun fixtureText(name: String) = InnerTubeTest::class.java.getResourceAsStream("/fixtures/$name.json")!!.bufferedReader().readText()
 
     private fun api(rec: Recorded, cookies: String? = cookie) =
-        InnerTube(OkHttpClient.Builder().addInterceptor(rec).build(), cookies = { cookies }, clientVersion = { "1.2.3" }, nowSeconds = { 1_700_000_000 })
+        InnerTube(OkHttpClient.Builder().addInterceptor(rec).build(), cookies = { cookies }, clientVersion = { "1.2.3" }, nowSeconds = { 1_700_000_000 }, apiKey = { "test-key" })
 
     @Test fun `the auth header is the web app's SAPISIDHASH`() {
         assertEquals("SAPISIDHASH 1700000000_c0178091cdd52a25dadb4af9a2cf9979070658fc", Ytm.authorization("sapisid-test", 1_700_000_000))
@@ -67,23 +67,35 @@ class InnerTubeTest {
         assertEquals("1.2.3", client["clientVersion"]!!.jsonPrimitive.content)
     }
 
-    @Test fun `Android Music uses the native Android client identity and no browser origin headers`() = runTest {
+    @Test fun `TV player is tried when music clients require sign-in or only return SABR`() = runTest {
         val audioUrl = "https://rr1---sn.googlevideo.com/videoplayback?expire=1900000000"
-        val rec = Recorded { _, _ ->
-            """{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[{"mimeType":"audio/webm","url":"$audioUrl","bitrate":160000}]}}"""
+        val rec = Recorded { request, _ ->
+            when (request.header("X-YouTube-Client-Name")) {
+                "21" -> """{"playabilityStatus":{"status":"LOGIN_REQUIRED","reason":"Zaloguj się"}}"""
+                "67" -> """{"playabilityStatus":{"status":"OK"},"streamingData":{"serverAbrStreamingUrl":"https://example.test/sabr","adaptiveFormats":[]}}"""
+                "7" -> """{"playabilityStatus":{"status":"OK"},"streamingData":{"adaptiveFormats":[{"mimeType":"audio/webm","url":"$audioUrl","bitrate":160000}]}}"""
+                else -> "{}"
+            }
         }
         val stream = api(rec).audioStream("vidAAAAAAA1")
         assertEquals(audioUrl, stream.url)
-        val (request, body) = rec.requests.single()
-        assertEquals("21", request.header("X-YouTube-Client-Name"))
-        assertEquals("8.39.42", request.header("X-YouTube-Client-Version"))
-        assertTrue(request.header("User-Agent")!!.startsWith("com.google.android.apps.youtube.music/8.39.42"))
-        assertNull(request.header("Origin"))
-        assertNull(request.header("X-Origin"))
-        assertNull(request.header("Referer"))
-        val client = Json.parseToJsonElement(body).jsonObject["context"]!!.jsonObject["client"]!!.jsonObject
-        assertEquals("ANDROID_MUSIC", client["clientName"]!!.jsonPrimitive.content)
-        assertEquals("8.39.42", client["clientVersion"]!!.jsonPrimitive.content)
+        assertEquals(3, rec.requests.size)
+        val (androidRequest, androidBody) = rec.requests[0]
+        assertEquals("21", androidRequest.header("X-YouTube-Client-Name"))
+        assertEquals("8.39.42", androidRequest.header("X-YouTube-Client-Version"))
+        assertTrue(androidRequest.header("User-Agent")!!.startsWith("com.google.android.apps.youtube.music/8.39.42"))
+        assertNull(androidRequest.header("Origin"))
+        val androidClient = Json.parseToJsonElement(androidBody).jsonObject["context"]!!.jsonObject["client"]!!.jsonObject
+        assertEquals("ANDROID_MUSIC", androidClient["clientName"]!!.jsonPrimitive.content)
+        val (tvRequest, tvBody) = rec.requests[2]
+        assertEquals("https://www.youtube.com/youtubei/v1/player?prettyPrint=false&key=test-key", tvRequest.url.toString())
+        assertEquals("7", tvRequest.header("X-YouTube-Client-Name"))
+        assertEquals("7.20260311.12.00", tvRequest.header("X-YouTube-Client-Version"))
+        assertNull(tvRequest.header("Cookie"))
+        assertNull(tvRequest.header("Authorization"))
+        val tvClient = Json.parseToJsonElement(tvBody).jsonObject["context"]!!.jsonObject["client"]!!.jsonObject
+        assertEquals("TVHTML5", tvClient["clientName"]!!.jsonPrimitive.content)
+        assertEquals("7.20260311.12.00", tvClient["clientVersion"]!!.jsonPrimitive.content)
     }
 
     @Test fun `signed out, nothing is asked`() = runTest {
